@@ -8,7 +8,8 @@ const REASONS={
   size:"Too small or impractical layout",
   location:"Location / commute",
   outdoor:"No usable outdoor space",
-  kitchen:"Kitchen or cooking setup",
+  kitchen:"Kitchen finishes or cooking setup",
+  kitchen_cramped:"Kitchen too cramped / insufficient prep space",
   theater:"No suitable bonus room / basement",
   availability:"Already sold / inaccurate listing",
   other:"Other personal preference"
@@ -21,13 +22,34 @@ function snapshotTerms(terms){
 }
 function hasPurchaseTerms(p){return snapshotTerms(p.purchase_terms).length>0;}
 
+const KITCHEN_LABELS={promising_layout:"Promising kitchen layout",compact_review:"Potentially compact kitchen",layout_review:"Kitchen layout needs review"};
+const KITCHEN_FEATURES={open_plan:"Open plan",pantry:"Pantry",island:"Island",galley:"Galley"};
+function snapshotKitchen(k){
+ if(!k||!Object.hasOwn(KITCHEN_LABELS,k.status))return null;
+ const dims=Array.isArray(k.dimensions_ft)&&k.dimensions_ft.length===2&&k.dimensions_ft.every(n=>Number.isFinite(n)&&n>=3&&n<=50)?k.dimensions_ft:null;
+ const layout=Array.isArray(k.layout)?[...new Set(k.layout.filter(c=>typeof c==="string"&&Object.hasOwn(KITCHEN_FEATURES,c)))]:[];
+ if(!dims&&!layout.length)return null;
+ return {status:k.status,dimensions_ft:dims,area_sqft:dims?Math.round(dims[0]*dims[1]*10)/10:null,layout};
+}
+function kitchenPriority(p){
+ const status=snapshotKitchen(p.kitchen_review)?.status;
+ return status==="promising_layout"?0:status==="compact_review"?2:1;
+}
+function kitchenFilter(p,f){
+ const status=snapshotKitchen(p.kitchen_review)?.status;
+ return !f||(f==="unknown"?!status||status==="layout_review":status===f);
+}
+function kitchenSource(url){
+ return typeof url==="string"&&/^https:\/\/(?:www\.beaconandbondgroup\.com|www\.portsiderealestategroup\.com|www\.verani\.com|www\.coldwellbankerhomes\.com|careyandgiampa\.com|www\.zillow\.com)\/[a-zA-Z0-9_./~-]+$/.test(url)?url:null;
+}
+
 function snapshotContext(c){
   if(!c||![c.modeled_weight,c.range_low,c.range_high].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=100)||c.range_low>c.range_high)return null;
   return {modeled_weight:c.modeled_weight,range_low:c.range_low,range_high:c.range_high,model_version:typeof c.model_version==="string"&&/^[0-9.]{1,15}(?:-preview)?$/.test(c.model_version)?c.model_version:null};
 }
 function makeFeedback(p,reasons,note,scan,at=new Date().toISOString()){
   return {id:p.id,rejected_at:at,scan_as_of:scan??null,reasons:[...new Set(reasons)].filter(r=>REASON_KEYS.includes(r)),note:String(note||"").trim().slice(0,1000),
-    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,purchase_terms:snapshotTerms(p.purchase_terms),shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
+    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,purchase_terms:snapshotTerms(p.purchase_terms),kitchen_review:snapshotKitchen(p.kitchen_review),shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
 }
 function parseFeedback(raw){
   try{
@@ -64,7 +86,7 @@ function listingPhotos(p, today=new Date().toISOString().slice(0,10)){
  if(p.link_kind!=="Matched listing"||!Array.isArray(p.photo_urls))return [];
  return [...new Set(p.photo_urls.filter(s=>typeof s==="string"&&s.length<=1000&&/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_./~-]+\.(?:jpg|jpeg|png|webp)$/i.test(s)&&!s.split("/").includes("..")))].slice(0,5);
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos};
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenPriority,kitchenFilter,kitchenSource};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -111,13 +133,26 @@ function gallery(p){
  }else controls.append(caption);
  frame.append(img,controls);show();return frame;
 }
+function kitchenCard(p){
+ const k=snapshotKitchen(p.kitchen_review);
+ const block=node("div","kitchen-card "+(k?.status==="compact_review"?"compact":k?.status==="promising_layout"?"promising":""));
+ block.append(node("strong","",k?KITCHEN_LABELS[k.status]:"Kitchen layout unverified"));
+ if(k){
+   const details=[k.dimensions_ft?k.dimensions_ft.join(" × ")+" ft · approx. "+k.area_sqft+" sq ft (listed room)":null,...k.layout.map(x=>KITCHEN_FEATURES[x])].filter(Boolean);
+   block.append(node("p","",details.join(" · ")));
+   block.append(node("p","seen","Check usable counters, storage and walking space; listing dimensions may include dining."));
+   const url=kitchenSource(p.kitchen_review?.source_url);
+   if(url){const link=node("a","kitchen-source","Room details source ↗");link.href=url;link.target="_blank";link.rel="noopener noreferrer";block.append(link);}
+ }else block.append(node("p","seen","Need kitchen photos or room measurements."));
+ return block;
+}
 function card(p){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
  if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
  c.append(gallery(p),top);
  const facts=node("div","facts");
- for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);
+ for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
  if(typeof p.score==="number"&&Number.isFinite(p.score)){
    const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);
@@ -149,11 +184,12 @@ function card(p){
 function render(){
  const active=rows.filter(p=>!feedback.has(p.id));
  el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("reviewcount").textContent=active.filter(needsConditionReview).length;el("termscount").textContent=active.filter(hasPurchaseTerms).length;el("allcount").textContent=active.length;el("savedcount").textContent=active.filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
- const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value;
+ const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value,kf=el("kitchen-filter").value;
  let pool=view==="rejected"?[...feedback.values()].map(f=>rows.find(p=>p.id===f.id)||{...f.property,historical:true}):active;
- const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
- items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price);
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length).length+" with inline photos";
+ const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&kitchenFilter(p,kf)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
+ const byScore=(a,b)=>(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price;
+ items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a)-kitchenPriority(b)||byScore(a,b):byScore(a,b));
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length).length+" with inline photos · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence";
  el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
  el("feedback-tools").hidden=view!=="rejected";el("copy-feedback").disabled=feedback.size===0;
  if(view==="rejected"){
@@ -179,6 +215,6 @@ el("copy-feedback").addEventListener("click",async()=>{
  catch{area.hidden=false;area.value=value;area.focus();area.select();el("notice").textContent="Select and copy the feedback text below.";}
 });
 document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("click",()=>{view=btn.dataset.view;document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));el("feedback-export").hidden=true;render();}));
-["search","type","sort"].forEach(id=>el(id).addEventListener(id==="search"?"input":"change",render));
+["search","type","sort","kitchen-filter"].forEach(id=>el(id).addEventListener(id==="search"?"input":"change",render));
 fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{rows=d.properties;scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
 }
