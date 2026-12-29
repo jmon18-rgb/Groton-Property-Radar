@@ -6,18 +6,37 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#f5f5ef">
 <title>Groton Property Radar</title>
-<link rel="stylesheet" href="styles.css">
-<script src="app.js" defer></script>
+<link rel="stylesheet" href="styles.css?v=feedback1">
+<script src="app.js?v=feedback1" defer></script>
 </head>
 <body>
 <header><div class="shell header-inner"><a class="brand" href="./"><span class="mark" aria-hidden="true">⌂</span> Groton Property Radar</a><span class="region">MA · NH</span></div></header>
 <main class="shell">
 <section class="intro"><h1>Find a place worth buying.</h1><p>Houses, townhomes and condos around Groton · Up to $400,000</p><div id="updated" class="updated" role="status">Loading latest property scan…</div></section>
-<nav aria-label="Property views" class="tabs"><button data-view="shortlist" aria-pressed="true">Shortlist <span id="shortcount"></span></button><button data-view="all" aria-pressed="false">All listings <span id="allcount"></span></button><button data-view="saved" aria-pressed="false">Saved <span id="savedcount"></span></button></nav>
+<nav aria-label="Property views" class="tabs"><button data-view="shortlist" aria-pressed="true">Shortlist <span id="shortcount"></span></button><button data-view="all" aria-pressed="false">All listings <span id="allcount"></span></button><button data-view="saved" aria-pressed="false">Saved <span id="savedcount"></span></button><button data-view="rejected" aria-pressed="false">Not for me <span id="rejectcount"></span></button></nav>
 <section class="filters" aria-label="Filter properties"><label>Search<input type="search" id="search" placeholder="Address or town"></label><label>Property type<select id="type"><option value="">All types</option><option>Condo</option><option>Townhouse</option><option>House</option></select></label><label>Sort by<select id="sort"><option value="score">Best screening match</option><option value="price">Lowest price</option><option value="newest">Recently seen</option></select></label></section>
 <div class="resultbar"><p id="resultcount" aria-live="polite"></p><span id="viewnote"></span></div>
+<p id="storagewarning" class="storage-warning" hidden>Browser storage is unavailable. Feedback may not survive closing this page; copy it before leaving.</p>
+<div id="notice" role="status" class="notice"></div>
+<section id="feedback-tools" class="feedback-tools" hidden>
+<h2>What didn't work for you</h2><p id="feedback-summary"></p>
+<button type="button" class="secondary" id="copy-feedback">Copy feedback for scoring review</button>
+<textarea id="feedback-export" aria-label="Feedback export" readonly hidden></textarea>
+<p class="seen">Feedback stays on this device. Copy it into the project chat when you want to calibrate the scoring model.</p>
+</section>
 <div id="list" class="cards" aria-live="polite"></div>
+<dialog id="feedback-dialog" aria-labelledby="feedback-title">
+<form id="feedback-form">
+<h2 id="feedback-title">Why isn't this a fit?</h2>
+<p id="feedback-address" class="dialog-address"></p>
+<p class="dialog-hint">Select any reasons, or simply hide the listing.</p>
+<fieldset id="feedback-reasons" class="reasons"><legend>Reasons (optional)</legend></fieldset>
+<label class="note-label" for="feedback-note">Anything else? (optional)</label>
+<textarea id="feedback-note" maxlength="1000" rows="3" placeholder="e.g. kitchen and bathrooms need a full gut renovation"></textarea>
+<div class="dialog-actions"><button type="button" class="secondary" id="feedback-cancel">Cancel</button><button type="submit" class="reject-confirm" id="feedback-confirm">Hide listing</button></div>
+</form>
+</dialog>
 <noscript><p>Enable JavaScript to view the listings.</p></noscript>
-<footer>Preliminary screening, not appraisals or inspection results. Availability, asking prices, condition, association fees and special assessments need verification. Photos open on the original listing site. Saved listings stay on this device.</footer>
+<footer>Preliminary screening, not appraisals or inspection results. Availability, asking prices, condition, association fees and special assessments need verification. Photos open on the original listing site. Saved and hidden listings stay on this device.</footer>
 </main>
 </body></html>

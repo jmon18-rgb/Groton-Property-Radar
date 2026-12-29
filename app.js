@@ -1,31 +1,115 @@
 "use strict";
-const el = id => document.getElementById(id);
-const cash = n => n == null ? "" : new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
-const fmtDate = d => d ? new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}) : "unknown";
-let rows=[], view="shortlist", saved=new Set();
-try { saved=new Set(JSON.parse(localStorage.getItem("groton-radar-saved")||"[]")); } catch {}
-function node(tag, cls, text) {const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
-function saveItem(id){if(saved.has(id))saved.delete(id);else saved.add(id);try{localStorage.setItem("groton-radar-saved",JSON.stringify([...saved]));}catch{}render();}
+const FEEDBACK_KEY="groton-radar-feedback-v1";
+const REASONS={
+  condition:"Too much renovation / poor condition",
+  hoa:"HOA or assessment risk",
+  value:"Price / value not appealing",
+  size:"Too small or impractical layout",
+  location:"Location / commute",
+  outdoor:"No usable outdoor space",
+  kitchen:"Kitchen or cooking setup",
+  theater:"No suitable bonus room / basement",
+  availability:"Already sold / inaccurate listing",
+  other:"Other personal preference"
+};
+const REASON_KEYS=Object.keys(REASONS);
+function makeFeedback(p,reasons,note,scan,at=new Date().toISOString()){
+  return {id:p.id,rejected_at:at,scan_as_of:scan??null,reasons:[...new Set(reasons)].filter(r=>REASON_KEYS.includes(r)),note:String(note||"").trim().slice(0,1000),
+    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
+}
+function parseFeedback(raw){
+  try{
+    const rows=JSON.parse(raw||"[]");
+    return new Map(Array.isArray(rows)?rows.filter(r=>r&&typeof r.id==="string"&&r.property&&r.property.id===r.id&&Array.isArray(r.reasons)).map(r=>[r.id,r]):[]);
+  }catch{return new Map();}
+}
+function feedbackExport(map){
+  const entries=[...map.values()].sort((a,b)=>b.rejected_at.localeCompare(a.rejected_at));
+  return JSON.stringify({schema:"groton-radar-feedback-v1",exported_at:new Date().toISOString(),count:entries.length,entries},null,2);
+}
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,feedbackExport,REASONS};
+if(typeof document!=="undefined"){
+const el=id=>document.getElementById(id);
+const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
+const fmtDate=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"unknown";
+let rows=[],view="shortlist",saved=new Set(),feedback=new Map(),scan=null,editing=null;
+try{saved=new Set(JSON.parse(localStorage.getItem("groton-radar-saved")||"[]"));feedback=parseFeedback(localStorage.getItem(FEEDBACK_KEY));}catch{}
+function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function persist(key,value){
+  try{localStorage.setItem(key,value);return true;}catch{el("storagewarning").hidden=false;return false;}
+}
+function saveItem(id){if(saved.has(id))saved.delete(id);else saved.add(id);persist("groton-radar-saved",JSON.stringify([...saved]));render();}
+function storeFeedback(){persist(FEEDBACK_KEY,JSON.stringify([...feedback.values()]));}
 function tag(text,style){return node("span","tag "+(style||""),text);}
+function action(text,cls,handler){const b=node("button",cls,text);b.type="button";b.addEventListener("click",handler);return b;}
+function openFeedback(p){
+  editing=p;const old=feedback.get(p.id);
+  el("feedback-address").textContent=p.address+", "+p.town+", "+p.state;
+  const reasons=el("feedback-reasons");reasons.replaceChildren(node("legend","","Reasons (optional)"));
+  for(const [id,label] of Object.entries(REASONS)){
+    const l=node("label","reason"),check=node("input");check.type="checkbox";check.name="reason";check.value=id;check.checked=Boolean(old?.reasons.includes(id));l.append(check,node("span","",label));reasons.append(l);
+  }
+  el("feedback-note").value=old?.note||"";el("feedback-confirm").textContent=old?"Save feedback":"Hide listing";
+  el("feedback-dialog").showModal();
+}
+function restoreItem(id){feedback.delete(id);storeFeedback();render();el("notice").textContent="Listing restored."; }
 function card(p){
- const c=node("article","card"), top=node("div","cardtop"), info=node("div");
+ const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
- const heart=node("button","save",saved.has(p.id)?"♥":"♡");heart.type="button";heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));heart.addEventListener("click",()=>saveItem(p.id));top.append(info,heart);c.append(top);
+ if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
+ c.append(top);
  const facts=node("div","facts");
- for(const f of [p.type,p.beds!==null?p.beds+" bd":null,p.baths!==null?p.baths+" ba":null,p.sqft!==null?p.sqft.toLocaleString()+" sqft":null,p.hoa!==null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null]) if(f) facts.append(node("span","",f));c.append(facts);
- const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));c.append(tags);
- if(p.score!==null){const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);}
+ for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);
+ const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
+ if(p.score!=null){const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);}
  else c.append(node("div","seen","Score withheld · more evidence needed"));
- const a=node("a","open",p.link_kind==="Matched listing"?"View listing & photos ↗":"Find listing & photos ↗");a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";c.append(a,node("p","seen","Last seen "+fmtDate(p.observed)+" · "+p.link_kind));return c;
+ if(rejected){
+   const detail=node("div","feedback-detail");detail.append(node("strong","","Your feedback"),node("p","",rejected.reasons.map(r=>REASONS[r]).filter(Boolean).join(" · ")||"No reason specified"));
+   if(rejected.note)detail.append(node("p","note",rejected.note));
+   if(rejected.property.score!=null&&rejected.property.score!==p.score)detail.append(node("p","seen","Score when flagged: "+rejected.property.score.toFixed(1)+"/100"));
+   c.append(detail);
+ }
+ const a=node("a","open",p.link_kind==="Matched listing"?"View listing & photos ↗":"Find listing & photos ↗");a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";c.append(a);
+ if(rejected){
+   const group=node("div","feedback-actions");group.append(action("Edit feedback","secondary",()=>openFeedback(p)),action("Restore listing","secondary",()=>restoreItem(p.id)));c.append(group);
+ }else{
+   const b=action("Not for me","reject",()=>openFeedback(p));b.setAttribute("aria-label","Not for me: "+p.address);c.append(b);
+ }
+ c.append(node("p","seen","Last seen "+fmtDate(p.observed)+" · "+p.link_kind));return c;
 }
 function render(){
- el("shortcount").textContent=rows.filter(p=>p.shortlist).length;el("allcount").textContent=rows.length;el("savedcount").textContent=rows.filter(p=>saved.has(p.id)).length;
+ const active=rows.filter(p=>!feedback.has(p.id));
+ el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("allcount").textContent=active.length;el("savedcount").textContent=active.filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value;
- const items=rows.filter(p=>(view==="all"||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
+ let pool=view==="rejected"?[...feedback.values()].map(f=>rows.find(p=>p.id===f.id)||{...f.property,historical:true}):active;
+ const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price);
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties");el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="all"?"Includes unverified and project listings":"Saved on this device";
- const list=el("list");list.replaceChildren();if(!items.length)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":"No properties match these filters."));else for(const p of items)list.append(card(p));
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties");
+ el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
+ el("feedback-tools").hidden=view!=="rejected";el("copy-feedback").disabled=feedback.size===0;
+ if(view==="rejected"){
+   const counts={};for(const f of feedback.values())for(const r of f.reasons)if(REASONS[r])counts[r]=(counts[r]||0)+1;
+   const summary=Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([r,n])=>REASONS[r]+": "+n).join(" · ");
+   el("feedback-summary").textContent=summary||"Reasons are optional. Your feedback helps identify scoring mistakes.";
+ }
+ const list=el("list");list.replaceChildren();
+ if(!items.length)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":view==="rejected"?"No hidden properties match these filters.":"No properties match these filters."));
+ else for(const p of items)list.append(card(p));
 }
-document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("click",()=>{view=btn.dataset.view;document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));render();}));
+el("feedback-form").addEventListener("submit",event=>{
+ event.preventDefault();if(!editing)return;
+ const values=[...el("feedback-reasons").querySelectorAll("input:checked")].map(c=>c.value);
+ const old=feedback.get(editing.id),entry=makeFeedback(old?.property||editing,values,el("feedback-note").value,old?.scan_as_of??scan,old?.rejected_at);
+ feedback.set(editing.id,entry);storeFeedback();el("feedback-dialog").close();editing=null;render();el("notice").textContent=old?"Feedback updated.":"Listing hidden. You can restore it from Not for me.";
+});
+el("feedback-cancel").addEventListener("click",()=>{el("feedback-dialog").close();editing=null;});
+el("feedback-dialog").addEventListener("close",()=>{editing=null;});
+el("copy-feedback").addEventListener("click",async()=>{
+ const value=feedbackExport(feedback);const area=el("feedback-export");
+ try{await navigator.clipboard.writeText(value);el("notice").textContent="Feedback copied. Paste it into the property research chat when you want to review scoring.";area.hidden=true;}
+ catch{area.hidden=false;area.value=value;area.focus();area.select();el("notice").textContent="Select and copy the feedback text below.";}
+});
+document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("click",()=>{view=btn.dataset.view;document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));el("feedback-export").hidden=true;render();}));
 ["search","type","sort"].forEach(id=>el(id).addEventListener(id==="search"?"input":"change",render));
-fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{rows=d.properties;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";});
+fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{rows=d.properties;scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
+}
