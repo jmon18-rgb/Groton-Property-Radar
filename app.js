@@ -13,9 +13,13 @@ const REASONS={
   other:"Other personal preference"
 };
 const REASON_KEYS=Object.keys(REASONS);
+function snapshotContext(c){
+  if(!c||![c.modeled_weight,c.range_low,c.range_high].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=100)||c.range_low>c.range_high)return null;
+  return {modeled_weight:c.modeled_weight,range_low:c.range_low,range_high:c.range_high,model_version:typeof c.model_version==="string"&&/^[0-9.]{1,15}(?:-preview)?$/.test(c.model_version)?c.model_version:null};
+}
 function makeFeedback(p,reasons,note,scan,at=new Date().toISOString()){
   return {id:p.id,rejected_at:at,scan_as_of:scan??null,reasons:[...new Set(reasons)].filter(r=>REASON_KEYS.includes(r)),note:String(note||"").trim().slice(0,1000),
-    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
+    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
 }
 function parseFeedback(raw){
   try{
@@ -78,8 +82,18 @@ function card(p){
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
- if(typeof p.score==="number"&&Number.isFinite(p.score)){const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);}
+ if(typeof p.score==="number"&&Number.isFinite(p.score)){
+   const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);
+   const ctx=p.score_context;
+   if(ctx&&[ctx.modeled_weight,ctx.range_low,ctx.range_high].every(Number.isFinite)){
+     const evidence=node("details","score-evidence");
+     evidence.append(node("summary","",ctx.modeled_weight.toFixed(1).replace(/\.0$/,"")+"% of rubric modeled"));
+     evidence.append(node("p","","Conditional score range: "+ctx.range_low.toFixed(1)+"–"+ctx.range_high.toFixed(1)+"/100. Remaining criteria have not been modeled. The score is a midpoint for sorting, not a validated valuation or statistical confidence interval."));
+     c.append(evidence);
+   }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
+ }
  else c.append(node("div","seen","Score withheld · more evidence needed"));
+ if(p.association_review)c.append(node("p","association-warning",p.association_review+" — ask for documents."));
  if(rejected){
    const detail=node("div","feedback-detail");detail.append(node("strong","","Your feedback"),node("p","",rejected.reasons.map(r=>REASONS[r]).filter(Boolean).join(" · ")||"No reason specified"));
    if(rejected.note)detail.append(node("p","note",rejected.note));
