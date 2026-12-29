@@ -58,7 +58,13 @@ function feedbackExport(map){
   const entries=[...map.values()].sort((a,b)=>b.rejected_at.localeCompare(a.rejected_at));
   return JSON.stringify({schema:"groton-radar-feedback-v1",exported_at:new Date().toISOString(),count:entries.length,entries},null,2);
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms};
+// Only URLs vetted by the private exporter reach the public manifest. Reject malformed input again.
+function listingPhotos(p, today=new Date().toISOString().slice(0,10)){
+ if(typeof p.photos_valid_through!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(p.photos_valid_through)||p.photos_valid_through<today)return [];
+ if(p.link_kind!=="Matched listing"||!Array.isArray(p.photo_urls))return [];
+ return [...new Set(p.photo_urls.filter(s=>typeof s==="string"&&s.length<=1000&&/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_./~-]+\.(?:jpg|jpeg|png|webp)$/i.test(s)&&!s.split("/").includes("..")))].slice(0,5);
+}
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -85,11 +91,31 @@ function openFeedback(p){
   el("feedback-dialog").showModal();
 }
 function restoreItem(id){feedback.delete(id);storeFeedback();render();el("notice").textContent="Listing restored."; }
+function gallery(p){
+ const urls=listingPhotos(p);
+ if(!urls.length)return node("p","photo-note",p.link_kind==="Matched listing"?"Photos on original listing":"No matched photo source");
+ const frame=node("div","property-gallery"),img=node("img","property-photo"),caption=node("div","photo-caption"),controls=node("div","photo-controls");
+ let index=0;
+ img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";
+ function show(){
+   img.hidden=false;img.alt=p.address+" — listing photo "+(index+1);
+   caption.textContent="Listing photo "+(index+1)+" of "+urls.length;
+   img.src=urls[index];
+ }
+ img.addEventListener("error",()=>{img.hidden=true;caption.textContent="Photo unavailable — open original listing";});
+ if(urls.length>1){
+   const prev=action("‹","photo-step",()=>{index=(index+urls.length-1)%urls.length;show();});
+   const next=action("›","photo-step",()=>{index=(index+1)%urls.length;show();});
+   prev.setAttribute("aria-label","Previous photo of "+p.address);next.setAttribute("aria-label","Next photo of "+p.address);
+   controls.append(prev,caption,next);
+ }else controls.append(caption);
+ frame.append(img,controls);show();return frame;
+}
 function card(p){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
  if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
- c.append(top);
+ c.append(gallery(p),top);
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
@@ -127,7 +153,7 @@ function render(){
  let pool=view==="rejected"?[...feedback.values()].map(f=>rows.find(p=>p.id===f.id)||{...f.property,historical:true}):active;
  const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price);
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties");
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length).length+" with inline photos";
  el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
  el("feedback-tools").hidden=view!=="rejected";el("copy-feedback").disabled=feedback.size===0;
  if(view==="rejected"){
