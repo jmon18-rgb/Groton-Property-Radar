@@ -19,21 +19,38 @@ function makeFeedback(p,reasons,note,scan,at=new Date().toISOString()){
 }
 function parseFeedback(raw){
   try{
-    const rows=JSON.parse(raw||"[]");
-    return new Map(Array.isArray(rows)?rows.filter(r=>r&&typeof r.id==="string"&&r.property&&r.property.id===r.id&&Array.isArray(r.reasons)).map(r=>[r.id,r]):[]);
+    const rows=JSON.parse(raw||"[]"),out=new Map();
+    if(!Array.isArray(rows))return out;
+    for(const r of rows){
+      if(!r||typeof r.id!=="string"||!r.id||!r.property||r.property.id!==r.id||!Array.isArray(r.reasons)||typeof r.rejected_at!=="string"||!Number.isFinite(Date.parse(r.rejected_at)))continue;
+      const p=r.property;
+      if(!["address","town","state","url"].every(k=>typeof p[k]==="string")||!Number.isFinite(p.price)||p.price<=0)continue;
+      // Only allow absolute HTTPS links without a userinfo segment or backslash.
+      if(!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?(?:[/?#][^\s\\]*)?$/i.test(p.url))continue;
+      const score=typeof p.score==="number"&&Number.isFinite(p.score)&&p.score>=0&&p.score<=100?p.score:null;
+      out.set(r.id,makeFeedback({...p,score},r.reasons,r.note,r.scan_as_of,r.rejected_at));
+    }
+    return out;
   }catch{return new Map();}
+}
+function parseSaved(raw){
+  try{const ids=JSON.parse(raw||"[]");return new Set(Array.isArray(ids)?ids.filter(x=>typeof x==="string"&&x):[]);}catch{return new Set();}
+}
+function editFeedback(p,old,reasons,note,scan){
+  return old?makeFeedback(old.property,reasons,note,old.scan_as_of,old.rejected_at):makeFeedback(p,reasons,note,scan);
 }
 function feedbackExport(map){
   const entries=[...map.values()].sort((a,b)=>b.rejected_at.localeCompare(a.rejected_at));
   return JSON.stringify({schema:"groton-radar-feedback-v1",exported_at:new Date().toISOString(),count:entries.length,entries},null,2);
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,feedbackExport,REASONS};
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const fmtDate=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"unknown";
 let rows=[],view="shortlist",saved=new Set(),feedback=new Map(),scan=null,editing=null;
-try{saved=new Set(JSON.parse(localStorage.getItem("groton-radar-saved")||"[]"));feedback=parseFeedback(localStorage.getItem(FEEDBACK_KEY));}catch{}
+try{saved=parseSaved(localStorage.getItem("groton-radar-saved"));}catch{}
+try{feedback=parseFeedback(localStorage.getItem(FEEDBACK_KEY));}catch{}
 function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function persist(key,value){
   try{localStorage.setItem(key,value);return true;}catch{el("storagewarning").hidden=false;return false;}
@@ -61,12 +78,12 @@ function card(p){
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
- if(p.score!=null){const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);}
+ if(typeof p.score==="number"&&Number.isFinite(p.score)){const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);}
  else c.append(node("div","seen","Score withheld · more evidence needed"));
  if(rejected){
    const detail=node("div","feedback-detail");detail.append(node("strong","","Your feedback"),node("p","",rejected.reasons.map(r=>REASONS[r]).filter(Boolean).join(" · ")||"No reason specified"));
    if(rejected.note)detail.append(node("p","note",rejected.note));
-   if(rejected.property.score!=null&&rejected.property.score!==p.score)detail.append(node("p","seen","Score when flagged: "+rejected.property.score.toFixed(1)+"/100"));
+   detail.append(node("p","seen","Score when flagged: "+(rejected.property.score==null?"Not assigned":rejected.property.score.toFixed(1)+"/100")+" · Scan: "+fmtDate(rejected.scan_as_of)));
    c.append(detail);
  }
  const a=node("a","open",p.link_kind==="Matched listing"?"View listing & photos ↗":"Find listing & photos ↗");a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";c.append(a);
@@ -99,7 +116,7 @@ function render(){
 el("feedback-form").addEventListener("submit",event=>{
  event.preventDefault();if(!editing)return;
  const values=[...el("feedback-reasons").querySelectorAll("input:checked")].map(c=>c.value);
- const old=feedback.get(editing.id),entry=makeFeedback(old?.property||editing,values,el("feedback-note").value,old?.scan_as_of??scan,old?.rejected_at);
+ const old=feedback.get(editing.id),entry=editFeedback(editing,old,values,el("feedback-note").value,scan);
  feedback.set(editing.id,entry);storeFeedback();el("feedback-dialog").close();editing=null;render();el("notice").textContent=old?"Feedback updated.":"Listing hidden. You can restore it from Not for me.";
 });
 el("feedback-cancel").addEventListener("click",()=>{el("feedback-dialog").close();editing=null;});
