@@ -43,11 +43,14 @@ function parseSaved(raw){
 function editFeedback(p,old,reasons,note,scan){
   return old?makeFeedback(old.property,reasons,note,old.scan_as_of,old.rejected_at):makeFeedback(p,reasons,note,scan);
 }
+// Keep condition-review candidates discoverable without adding project, stale
+// or exceptional-only leads to the ordinary shortlist.
+function needsConditionReview(p){return !p.shortlist&&p.status==="Reported active"&&p.condition_key==="review";}
 function feedbackExport(map){
   const entries=[...map.values()].sort((a,b)=>b.rejected_at.localeCompare(a.rejected_at));
   return JSON.stringify({schema:"groton-radar-feedback-v1",exported_at:new Date().toISOString(),count:entries.length,entries},null,2);
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS};
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -110,13 +113,13 @@ function card(p){
 }
 function render(){
  const active=rows.filter(p=>!feedback.has(p.id));
- el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("allcount").textContent=active.length;el("savedcount").textContent=active.filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
+ el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("reviewcount").textContent=active.filter(needsConditionReview).length;el("allcount").textContent=active.length;el("savedcount").textContent=active.filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value;
  let pool=view==="rejected"?[...feedback.values()].map(f=>rows.find(p=>p.id===f.id)||{...f.property,historical:true}):active;
- const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
+ const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price);
  el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties");
- el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
+ el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
  el("feedback-tools").hidden=view!=="rejected";el("copy-feedback").disabled=feedback.size===0;
  if(view==="rejected"){
    const counts={};for(const f of feedback.values())for(const r of f.reasons)if(REASONS[r])counts[r]=(counts[r]||0)+1;
