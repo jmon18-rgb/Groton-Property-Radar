@@ -1,6 +1,7 @@
 "use strict";
 const FEEDBACK_KEY="groton-radar-feedback-v1";
 const REASONS={
+  purchase_terms:"Occupancy, ownership or purchase restrictions",
   condition:"Too much renovation / poor condition",
   hoa:"HOA or assessment risk",
   value:"Price / value not appealing",
@@ -13,13 +14,20 @@ const REASONS={
   other:"Other personal preference"
 };
 const REASON_KEYS=Object.keys(REASONS);
+const TERMS={age_restricted:"Age-restricted community",income_deed_restricted:"Income/deed-restricted resale",seasonal:"Seasonal occupancy",park_terms:"Park rent / approval",auction:"Auction-only sale",financing_restricted:"Financing restrictions",other_restriction:"Other purchase restriction"};
+function snapshotTerms(terms){
+  if(!Array.isArray(terms))return [];
+  return [...new Set(terms.map(t=>t?.code).filter(c=>typeof c==="string"&&Object.hasOwn(TERMS,c)))].map(code=>({code,label:TERMS[code]}));
+}
+function hasPurchaseTerms(p){return snapshotTerms(p.purchase_terms).length>0;}
+
 function snapshotContext(c){
   if(!c||![c.modeled_weight,c.range_low,c.range_high].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=100)||c.range_low>c.range_high)return null;
   return {modeled_weight:c.modeled_weight,range_low:c.range_low,range_high:c.range_high,model_version:typeof c.model_version==="string"&&/^[0-9.]{1,15}(?:-preview)?$/.test(c.model_version)?c.model_version:null};
 }
 function makeFeedback(p,reasons,note,scan,at=new Date().toISOString()){
   return {id:p.id,rejected_at:at,scan_as_of:scan??null,reasons:[...new Set(reasons)].filter(r=>REASON_KEYS.includes(r)),note:String(note||"").trim().slice(0,1000),
-    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
+    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,purchase_terms:snapshotTerms(p.purchase_terms),shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
 }
 function parseFeedback(raw){
   try{
@@ -45,12 +53,12 @@ function editFeedback(p,old,reasons,note,scan){
 }
 // Keep condition-review candidates discoverable without adding project, stale
 // or exceptional-only leads to the ordinary shortlist.
-function needsConditionReview(p){return !p.shortlist&&p.status==="Reported active"&&p.condition_key==="review";}
+function needsConditionReview(p){return !hasPurchaseTerms(p)&&!p.shortlist&&p.status==="Reported active"&&p.condition_key==="review";}
 function feedbackExport(map){
   const entries=[...map.values()].sort((a,b)=>b.rejected_at.localeCompare(a.rejected_at));
   return JSON.stringify({schema:"groton-radar-feedback-v1",exported_at:new Date().toISOString(),count:entries.length,entries},null,2);
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview};
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -96,6 +104,7 @@ function card(p){
    }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
  }
  else c.append(node("div","seen","Score withheld · more evidence needed"));
+ if(hasPurchaseTerms(p))c.append(node("p","association-warning",snapshotTerms(p.purchase_terms).map(t=>t.label).join(" · ")+" — listing-reported; confirm before pursuing."));
  if(p.association_review)c.append(node("p","association-warning",p.association_review+" — ask for documents."));
  if(rejected){
    const detail=node("div","feedback-detail");detail.append(node("strong","","Your feedback"),node("p","",rejected.reasons.map(r=>REASONS[r]).filter(Boolean).join(" · ")||"No reason specified"));
@@ -113,13 +122,13 @@ function card(p){
 }
 function render(){
  const active=rows.filter(p=>!feedback.has(p.id));
- el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("reviewcount").textContent=active.filter(needsConditionReview).length;el("allcount").textContent=active.length;el("savedcount").textContent=active.filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
+ el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("reviewcount").textContent=active.filter(needsConditionReview).length;el("termscount").textContent=active.filter(hasPurchaseTerms).length;el("allcount").textContent=active.length;el("savedcount").textContent=active.filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value;
  let pool=view==="rejected"?[...feedback.values()].map(f=>rows.find(p=>p.id===f.id)||{...f.property,historical:true}):active;
- const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
+ const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price);
  el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties");
- el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
+ el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
  el("feedback-tools").hidden=view!=="rejected";el("copy-feedback").disabled=feedback.size===0;
  if(view==="rejected"){
    const counts={};for(const f of feedback.values())for(const r of f.reasons)if(REASONS[r])counts[r]=(counts[r]||0)+1;
