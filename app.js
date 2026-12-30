@@ -139,7 +139,8 @@ function conditionCheck(p,scan){
  }
  const factors=new Map(s.factors.filter(f=>f&&Object.hasOwn(CONDITION_PARTS,f.id)&&Number.isFinite(f.rating)&&Number.isFinite(f.weight)&&f.weight>0).map(f=>[f.id,f]));
  const caution=rooms.some(r=>["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
- return {rooms,factors,caution,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
+ const usable=rooms.filter(r=>!r.partial&&!r.display_only).length;
+ return {rooms,factors,caution,usable,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
 }
 function conditionDecision(p,verdict,scan){
  if(!Object.hasOwn(CONDITION_OPTIONS,verdict)||!p||typeof p.id!=="string"||!p.id||
@@ -418,11 +419,11 @@ function townPreferenceDetail(ctx){
 function conditionCard(p){
  const check=conditionCheck(p,scan);
  if(!check)return null;
- const {rooms,missing,factors,caution,mixed,pending}=check;
+ const {rooms,factors,caution,mixed,pending}=check;
  const box=node("details","condition-panel"),picked=myCondition(p,conditionVotes,scan);
- const summary=node("summary"),count=rooms.length;
- const headline=pending?"Check availability":caution?"Inspect flagged items":mixed?"Staging caution":count?"Room photos reviewed":"Request room photos";
- summary.append(node("strong","","Condition check"),node("span",caution||mixed?"check-warn":"",headline+" · "+count+"/4"));
+ const summary=node("summary"),count=check.usable;
+ const headline=pending?"Check availability":rooms.some(r=>r.display_only)?"Caption conflict":rooms.some(r=>r.partial)?"Partial room view":caution?"Inspect flagged items":mixed?"Staging caution":count?"Room photos reviewed":"Request room photos";
+ summary.append(node("strong","","Condition check"),node("span",caution||mixed?"check-warn":"",headline+" · "+count+"/4 room types"));
  box.append(summary);
  const list=node("ul");
  for(const [key,label] of Object.entries(ROOM_NAMES)){
@@ -791,15 +792,22 @@ function render(){
  function includeCheck(p){
   const check=conditionCheck(p,scan);if(!check)return false;
   const vote=myCondition(p,conditionVotes,scan);
-  if(cf==="gaps")return check.missing.length>0||check.rooms.some(r=>r.partial||r.display_only);
+  if(cf==="gaps")return check.usable<4;
+  if(cf==="four")return check.usable===4;
   if(cf==="mixed")return check.mixed;
   if(cf==="flags")return check.caution||p.condition_key==="review";
   if(cf==="unrated")return !vote;
   return !cf||cf===vote;
  }
  const matchesFilters=p=>(!type||p.type===type||(type==="Townhouse"&&p.classification_review?.architectural_form==="townhouse"))&&kitchenFilter(p,kf,currentVote(p,kitchenVotes),scan)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q));
- el("checkcount").textContent=active.filter(p=>matchesFilters(p)&&includeCheck(p)).length;
- el("reviewcount").textContent=active.filter(p=>matchesFilters(p)&&needsConditionReview(p)).length;
+ const filtered=active.filter(matchesFilters);
+ if(view==="checks"){
+  const checks=filtered.map(p=>conditionCheck(p,scan)).filter(Boolean);
+  const four=checks.filter(c=>c.usable===4).length;
+  el("condition-results").textContent=checks.length+" scored · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe the photos only.";
+ }
+ el("checkcount").textContent=filtered.filter(includeCheck).length;
+ el("reviewcount").textContent=filtered.filter(needsConditionReview).length;
  let pool=view==="rejected"?[...feedback.values()].map(f=>[...rows,...watchRows].find(p=>p.id===f.id)||{...f.property,historical:true}):view==="negotiation"?negotiations:view==="saved"?[...active,...watch]:active;
  const items=pool.filter(p=>((view==="checks"&&includeCheck(p))||view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&matchesFilters(p));
  const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.score??b.score??b.review_score??-1)-(currentScreen(a)?.score??a.score??a.review_score??-1)||a.price-b.price;
