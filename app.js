@@ -311,6 +311,8 @@ function card(p){
  c.append(gallery(p),top);
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);
+ 
+ const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment. No additional scoring points."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);c.append(audit);}
  const cr=p.comp_review;
  if(cr&&Number.isFinite(cr.count)&&cr.count>0){
    const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+" matched closed sale"+(cr.count===1?"":"s")+" · "+cr.same_street+" same street"));
