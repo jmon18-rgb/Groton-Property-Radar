@@ -282,6 +282,14 @@ function kitchenCard(p){
  }
  return block;
 }
+function townPreferenceDetail(ctx){
+ const t=ctx?.town_preference;if(!t||!Array.isArray(t.factors))return null;
+ const box=node("div","seen");
+ for(const f of t.factors)box.append(node("p","",f.name+": "+f.points+" / "+f.weight+" points"));
+ if(Number.isFinite(t.drawdown_5y))box.append(node("p","","Five-year historical peak-to-trough change: "+t.drawdown_5y.toFixed(1)+"%"));
+ if(Number.isFinite(t.gfc_drawdown))box.append(node("p","","2006–2012 historical peak-to-trough change: "+t.gfc_drawdown.toFixed(1)+"%"));
+ box.append(node("p","","Historical downside and graduation preference only; no future appreciation or resale prediction."));return box;
+}
 function card(p){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
@@ -328,11 +336,12 @@ function card(p){
      const evidence=node("details","score-evidence");
      evidence.append(node("summary","",ctx.modeled_weight.toFixed(1).replace(/\.0$/,"")+"% of rubric modeled"));
      evidence.append(node("p","","Conditional score range: "+ctx.range_low.toFixed(1)+"–"+ctx.range_high.toFixed(1)+"/100. Remaining criteria have not been modeled. The score is a midpoint for sorting, not a validated valuation or statistical confidence interval."));
-     if(["1.5-preview","1.6-preview"].includes(ctx.model_version)) evidence.append(node("p","","Kitchen layout: "+(Number.isFinite(ctx.kitchen_points)?ctx.kitchen_points.toFixed(2)+" / 5 points":"not scored — insufficient size/layout evidence")+". Listing proxy; confirm usable space and clearances in person."));
+     if(["1.5-preview","1.6-preview","1.7-preview"].includes(ctx.model_version)) evidence.append(node("p","","Kitchen layout: "+(Number.isFinite(ctx.kitchen_points)?ctx.kitchen_points.toFixed(2)+" / 5 points":"not scored — insufficient size/layout evidence")+". Listing proxy; confirm usable space and clearances in person."));
      if(Number.isFinite(ctx.heating_points))evidence.append(node("p","","Heating preference: "+ctx.heating_points+" / 3 points (provisional; not actual energy costs)."));
      const h=ctx.town_history, cc=ctx.closed_comps;
      if(h&&Number.isFinite(h.cagr_5y)) evidence.append(node("p","","Town / property type: "+h.cagr_5y.toFixed(2)+"% annualized over 5 years (Zillow ZHVI, "+fmtDate(h.as_of)+"). Historical only; no forecast points awarded."));
      if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Verified listing-reported closed sales: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
+     const townDetail=townPreferenceDetail(ctx);if(townDetail)evidence.append(townDetail);
      c.append(evidence);
    }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
  }
@@ -342,6 +351,7 @@ function card(p){
    const evidence=node("details","score-evidence");
    evidence.append(node("summary","",rc.modeled_weight+"% of rubric modeled"));
    evidence.append(node("p","","Conditional range: "+rc.range_low+"–"+rc.range_high+"/100. Condition and other essential factors may be unknown. This is a triage midpoint, not a deal score or a recommendation."));
+   const townDetail=townPreferenceDetail(rc);if(townDetail)evidence.append(townDetail);
    c.append(evidence);
  }else c.append(node("div","seen","Score withheld · more evidence needed"));
  if(hasPurchaseTerms(p))c.append(node("p","association-warning",snapshotTerms(p.purchase_terms).map(t=>t.label).join(" · ")+" — listing-reported; confirm before pursuing."));
