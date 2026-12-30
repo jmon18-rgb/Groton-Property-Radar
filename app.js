@@ -305,11 +305,14 @@ function visualReviewCard(p){
  const box=node("div","kitchen-card");box.append(node("strong","","Visual condition audit"));
  const names={kitchen:"Kitchen",bathroom:"Bathroom",living:"Living area",bedroom:"Bedroom"},appearance={updated_appearing:"Updated-looking",maintained_appearing:"Maintained-looking",cosmetic_wear:"Cosmetic wear",visible_disrepair:"Visible disrepair",unfinished:"Unfinished"};
  if(v.after_snapshot)box.append(node("p","seen","Reviewed "+v.reviewed_on+" after the inventory snapshot; matched the active listing and asking price. Context only, not proof as of the snapshot."));
- box.append(node("p","seen",v.photos_viewed+" listing images viewed · "+v.visual_coverage+"% of interior appearance rubric observed"));
+ box.append(node("p","seen",v.photos_viewed+" listing images viewed · "+(v.pixel_room_types?.length||0)+"/4 interior room types pictured · "+v.visual_coverage+"% eligible for conditional appearance rubric"));
  for(const r of v.rooms||[])box.append(node("p","",names[r.room]+": "+appearance[r.appearance]+(r.staging==="unknown"?" · staging unverified":"")+(r.furnishings==="not_visible"?" · no furnishings visible":"")));
- if(v.visual_coverage)box.append(node("p","seen",(v.current_state_coverage||0)+"% explicitly identified as current / before imagery; even identified images are not an inspection."));
+ if(v.photos_viewed)box.append(node("p","seen",(v.current_state_coverage||0)+"% explicitly identified as current / before imagery; even identified images are not an inspection."));
+ if(v.paired_baseline_coverage){box.append(node("p","association-warning","Furnished and empty same-room views: use the empty alternatives as a conservative viewing baseline, not source-confirmed current photos or proof of AI alteration."));
+ for(const r of v.paired_baseline_rooms||[])box.append(node("p","",names[r.room]+": "+appearance[r.appearance]+" · empty alternative"));
+ box.append(node("p","seen",v.paired_baseline_coverage+"% of the room-weighted rubric has paired empty alternatives; no current-state or purchase-score credit."));}
  if(v.exterior_viewed)box.append(node("p","seen",v.exterior_viewed+" exterior photo"+(v.exterior_viewed===1?"":"s")+" — no interior credit"));
- if(v.mixed_presentation){box.append(node("p","seen","Only identified current-state / before photos count. "+(v.excluded_staged||0)+" altered / after frames and "+(v.excluded_unclassified||0)+" unclassified viewed photos excluded."));if(v.caption_only)box.append(node("p","seen","Some source captions were available, but captions alone do not establish condition."));if(v.visual_coverage===0)box.append(node("p","association-warning","Current-state image evidence not verified; no visual score."));}
+ if(v.mixed_presentation){box.append(node("p","seen","Only source- or owner-identified current-state / before photos enter the appearance rubric. "+(v.excluded_staged||0)+" after / alternate or altered frames and "+(v.excluded_unclassified||0)+" unclassified viewed photos excluded."));if(v.caption_only)box.append(node("p","seen","Some source captions were available, but captions alone do not establish condition."));if(v.visual_coverage===0)box.append(node("p","association-warning","Current-state image evidence not verified; no visual score."));}
  else if(v.caption_conflict)box.append(node("p","association-warning","Gallery captions describe worn and updated-looking presentations. Actual unit and staging need verification."));
  else if(v.caption_only)box.append(node("p","seen","Source captions only; image pixels not accessible."));
  if(v.visible_concerns?.length)box.append(node("p","association-warning","Visible concern: "+v.visible_concerns.map(s=>s.replaceAll("_"," ")).join(", ")));
@@ -564,6 +567,15 @@ function renderEvidenceCoverage(h){
    if(!evidenceNames[k])continue;
    const summary=a.kind==="external"?a.documented+"/"+a.applicable+" documented; "+a.external+" external":a.documented+"/"+a.applicable+" documented; "+a.partial+" partial";
    content.append(node("p","seen",evidenceNames[k]+": "+summary));
+  }
+  const v=cohort.visual_observations;
+  if(v&&v.properties===cohort.properties){
+   content.append(node("p","","Visual evidence (not physical inspection)"));
+   for(const [label,b] of [["Snapshot-date or earlier",v.snapshot],["Later exact-price active listing review",v.subsequent]]){
+    if(!b)continue;
+    content.append(node("p","seen",label+": "+b.pixel_properties+"/"+v.properties+" properties with reviewed pixels; "+b.interior_pixel_properties+" with interiors ("+b.interior_room_types+"/"+v.room_types_possible+" room types; "+b.interior_weight+"/"+v.weighted_points_possible+" weighted room points)."));
+    content.append(node("p","seen",b.identified_current_properties+" properties with explicitly identified current/before rooms ("+b.identified_current_room_types+"/"+v.room_types_possible+" rooms); "+b.paired_baseline_properties+" with reviewer-paired empty alternatives ("+b.paired_baseline_room_types+" rooms, not explicitly current); "+b.mixed_galleries+" mixed galleries."));
+   }
   }
   if(cohort.subsequent_ownership){
    content.append(node("p","","Later dated ownership claims (not snapshot coverage)"));
