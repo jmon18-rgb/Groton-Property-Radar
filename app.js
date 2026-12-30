@@ -294,8 +294,9 @@ function visualReviewCard(p){
  const v=p.visual_review;if(!v)return null;
  const box=node("div","kitchen-card");box.append(node("strong","","Visual condition audit"));
  const names={kitchen:"Kitchen",bathroom:"Bathroom",living:"Living area",bedroom:"Bedroom"},appearance={updated_appearing:"Updated-looking",maintained_appearing:"Maintained-looking",cosmetic_wear:"Cosmetic wear",visible_disrepair:"Visible disrepair",unfinished:"Unfinished"};
- box.append(node("p","seen",v.photos_viewed+" actual photos viewed · "+v.visual_coverage+"% of interior appearance rubric observed"));
- for(const r of v.rooms||[])box.append(node("p","",names[r.room]+": "+appearance[r.appearance]+(r.staging==="unknown"?" · staging unverified":"")));
+ box.append(node("p","seen",v.photos_viewed+" listing images viewed · "+v.visual_coverage+"% of interior appearance rubric observed"));
+ for(const r of v.rooms||[])box.append(node("p","",names[r.room]+": "+appearance[r.appearance]+(r.staging==="unknown"?" · staging unverified":"")+(r.furnishings==="not_visible"?" · no furnishings visible":"")));
+ if(v.visual_coverage)box.append(node("p","seen",(v.current_state_coverage||0)+"% explicitly identified as current / before imagery; even identified images are not an inspection."));
  if(v.exterior_viewed)box.append(node("p","seen",v.exterior_viewed+" exterior photo"+(v.exterior_viewed===1?"":"s")+" — no interior credit"));
  if(v.mixed_presentation){box.append(node("p","seen","Only identified current-state / before photos count. "+(v.excluded_staged||0)+" altered / after frames and "+(v.excluded_unclassified||0)+" unclassified viewed photos excluded."));if(v.caption_only)box.append(node("p","seen","Some source captions were available, but captions alone do not establish condition."));if(v.visual_coverage===0)box.append(node("p","association-warning","Current-state image evidence not verified; no visual score."));}
  else if(v.caption_conflict)box.append(node("p","association-warning","Gallery captions describe worn and updated-looking presentations. Actual unit and staging need verification."));
