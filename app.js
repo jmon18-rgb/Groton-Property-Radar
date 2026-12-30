@@ -384,6 +384,10 @@ function card(p){
    const facts=[];if(Number.isFinite(ac.assessor_sqft))facts.push(ac.assessor_sqft.toLocaleString()+" assessor sq ft");if(Number.isInteger(ac.year_built))facts.push("Built "+ac.year_built);
    if(facts.length)box.append(node("p","",facts.join(" · ")));
    if(Number.isFinite(ac.historical_tax_estimate))box.append(node("p","","FY"+ac.fiscal_year+" calculated tax: "+cash(ac.historical_tax_estimate/12)+"/mo"));
+   if(ac.match_context&&typeof ac.match_context.method==="string"){
+     box.append(node("p","seen",ac.match_context.method+(ac.match_context.source_date?" · listing evidence dated "+fmtDate(ac.match_context.source_date):"")+"; verify legal designation with assessor."));
+     if(typeof ac.match_context.source==="string"&&/^https:\/\/(?:www\.coldwellbankerhomes\.com|www\.redfin\.com)\/[^\s?#]+$/.test(ac.match_context.source)){const l=node("a","kitchen-source","Parcel crosswalk source");l.href=ac.match_context.source;l.target="_blank";l.rel="noopener noreferrer";box.append(l);}
+   }
    const tr=ac.last_recorded_transfer;
    if(tr&&typeof tr.date==="string"){
      const price=tr.classification==="qualification_unknown"&&Number.isFinite(tr.reported_price)?" · reported "+cash(tr.reported_price):" · amount unavailable or nominal";
