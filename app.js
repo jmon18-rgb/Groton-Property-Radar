@@ -129,18 +129,20 @@ function conditionCheck(p,scan){
  if(!x||p.historical||p.photo_warning||(p.purchase_terms!=null&&(!Array.isArray(p.purchase_terms)||p.purchase_terms.length>0))||p.condition_key==="project"||p.status!=="Reported active"||
     p.link_kind!=="Matched listing"||s.inventory_as_of!==scan||x.matched_asking_price!==p.price||
     typeof x.mixed_or_disclosed!=="boolean"||!Array.isArray(x.rooms)||!Array.isArray(s.factors))return null;
+ if("unresolved_frames" in x&&(!x.mixed_or_disclosed||x.rooms.length||!Number.isInteger(x.unresolved_frames)||x.unresolved_frames<2||x.unresolved_frames>100))return null;
  const seen=new Set(),rooms=[];
  for(const r of x.rooms){
   if(!r||!Object.hasOwn(ROOM_NAMES,r.room)||!Object.hasOwn(ROOM_LOOK,r.appearance)||!Object.hasOwn(ROOM_METHOD,r.method)||
      seen.has(r.room)||!/^\d{4}-\d{2}-\d{2}$/.test(r.observed_on)||!Number.isFinite(Date.parse(r.observed_on))||
      r.observed_on>s.as_of||Date.parse(s.as_of)-Date.parse(r.observed_on)>60*86400000||
+     ("flooring_differs" in r&&(r.flooring_differs!==true||!x.mixed_or_disclosed||r.method!=="paired"||!["living","kitchen"].includes(r.room)))||
      (x.mixed_or_disclosed&&!["paired","before"].includes(r.method)))return null;
   seen.add(r.room);rooms.push(r);
  }
  const factors=new Map(s.factors.filter(f=>f&&Object.hasOwn(CONDITION_PARTS,f.id)&&Number.isFinite(f.rating)&&Number.isFinite(f.weight)&&f.weight>0).map(f=>[f.id,f]));
- const caution=rooms.some(r=>["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
+ const caution=rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usable=rooms.filter(r=>!r.partial&&!r.display_only).length;
- return {rooms,factors,caution,usable,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
+ return {rooms,factors,caution,usable,unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
 }
 function conditionDecision(p,verdict,scan){
  if(!Object.hasOwn(CONDITION_OPTIONS,verdict)||!p||typeof p.id!=="string"||!p.id||
@@ -466,10 +468,16 @@ function conditionCard(p){
   list.append(node("li",r&&["cosmetic_wear","repair_concern"].includes(r.appearance)?"check-warn":"",
     label+" — "+(r?ROOM_LOOK[r.appearance]+(r.partial?" in a partial view":"")+" · "+ROOM_METHOD[r.method]+" · "+fmtDate(r.observed_on)+(r.display_only?" · Caption conflict, excluded from scoring":""):"No eligible photo")));
  }
- if(mixed)box.append(node("p","check-warn","Staging or conflicting views. Only identified before photos or matched less-furnished views are shown. Dates and actual state need confirmation."));
+ if(check.unresolved)box.append(node("p","check-warn","Staging or conflicting views. Reviewed all "+check.unresolved+" photos. No reliable before view. Photos excluded from scoring. Ask for current, unstaged photos."));
+ else if(mixed)box.append(node("p","check-warn","Staging or conflicting views. Only identified before photos or matched less-furnished views are shown. Dates and actual state need confirmation."));
+ const flooring=rooms.filter(r=>r.flooring_differs).map(r=>ROOM_NAMES[r.room].toLowerCase());
+ if(flooring.length)box.append(node("p","check-warn","Flooring differs between photos of the "+flooring.join(" and ")+". Confirm which floor is there before budgeting."));
  box.append(list);
  const flagged=[...factors.values()].filter(f=>f.id!=="association_structural"&&f.rating<=45).map(f=>CONDITION_PARTS[f.id]);
  if(flagged.length)box.append(node("p","check-warn","Check in person — "+flagged.join(", ")+". See the scoring details for the source and scope."));
+ if(p.ownership_evidence?.closing_disclosure==="seller_reports_deck_road_fee")box.append(node("p","check-warn","The seller says they’ll pay the deck, patio and road repair fee at closing. Confirm the amount and get proof of payment."));
+ const historical=[...factors.values()].filter(f=>/^Prior exact-unit listing for the \d{4}-\d{2}-\d{2} sale reported /.test(f.basis));
+ for(const f of historical)box.append(node("p","check-warn",CONDITION_PARTS[f.id]+" — "+f.basis));
  const systems=Object.keys(CONDITION_PARTS).slice(3,8);
  for(const [state,title] of [[true,"Some records or listing evidence"],[false,"No system evidence"]]){
   const parts=systems.filter(k=>factors.has(k)===state).map(k=>CONDITION_PARTS[k]);
