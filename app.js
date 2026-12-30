@@ -23,7 +23,7 @@ function snapshotTerms(terms){
 function hasPurchaseTerms(p){return snapshotTerms(p.purchase_terms).length>0;}
 
 const KITCHEN_LABELS={promising_layout:"Promising kitchen layout",compact_review:"Potentially compact kitchen",layout_review:"Kitchen layout needs review"};
-const KITCHEN_FEATURES={open_plan:"Open plan",pantry:"Pantry",island:"Island",galley:"Galley",peninsula:"Peninsula",breakfast_bar:"Breakfast bar"};
+const KITCHEN_FEATURES={open_plan:"Open plan",pantry:"Pantry",island:"Island",galley:"Galley",peninsula:"Peninsula",breakfast_bar:"Breakfast bar",eat_in:"Eat-in kitchen",breakfast_nook:"Breakfast nook",kitchen_dining:"Kitchen/dining area"};
 function snapshotKitchen(k){
  if(!k||!Object.hasOwn(KITCHEN_LABELS,k.status))return null;
  const dims=Array.isArray(k.dimensions_ft)&&k.dimensions_ft.length===2&&k.dimensions_ft.every(n=>Number.isFinite(n)&&n>=3&&n<=50)?k.dimensions_ft:null;
@@ -31,14 +31,21 @@ function snapshotKitchen(k){
  if(!dims&&!layout.length)return null;
  return {status:k.status,dimensions_ft:dims,area_sqft:dims?Math.round(dims[0]*dims[1]*10)/10:null,layout};
 }
-function kitchenPriority(p,verdict=null){
+function kitchenLater(p,asOf){
+ const k=p.kitchen_later_review,d=snapshotKitchen(k);
+ const day=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+"T00:00:00Z"))&&new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s?Date.parse(s+"T00:00:00Z"):NaN;
+ if(!d||!kitchenSource(k.source_url)||k.after_snapshot!==true||k.matched_snapshot!==asOf||day(k.observed_on)-day(asOf)!==86400000||p.status!=="Reported active"||p.link_kind!=="Matched listing"||!Number.isFinite(p.price)||p.price<=0||p.price!==k.matched_asking_price)return null;
+ return {...d,source_url:k.source_url,observed_on:k.observed_on,after_snapshot:true,matched_snapshot:asOf,matched_asking_price:p.price};
+}
+function kitchenDisplay(p,asOf){return kitchenLater(p,asOf)||snapshotKitchen(p.kitchen_review);}
+function kitchenPriority(p,verdict=null,asOf=null){
  if(verdict==="fit")return -1;if(verdict==="cramped")return 3;
- const status=snapshotKitchen(p.kitchen_review)?.status;
+ const status=kitchenDisplay(p,asOf)?.status;
  return status==="promising_layout"?0:status==="compact_review"?2:1;
 }
-function kitchenFilter(p,f,verdict=null){
+function kitchenFilter(p,f,verdict=null,asOf=null){
  if(f==="my_fit")return verdict==="fit";if(f==="my_cramped")return verdict==="cramped";
- const status=snapshotKitchen(p.kitchen_review)?.status;
+ const status=kitchenDisplay(p,asOf)?.status;
  return !f||(f==="unknown"?!status||status==="layout_review":status===f);
 }
 function kitchenSource(url){
@@ -61,7 +68,8 @@ function voteLink(v){return typeof v==="string"&&/^https:\/\/[a-z0-9.-]+(?:\/[a-
 function makeKitchenVote(p,verdict,scan,at=new Date().toISOString()){
  if(p.link_kind!=="Matched listing"||!Object.hasOwn(VOTES,verdict)||!voteLink(p.url)||typeof p.id!=="string"||!p.id||!Number.isFinite(Date.parse(at)))return null;
  if(!["address","town","state"].every(k=>typeof p[k]==="string"))return null;
- return {id:p.id,verdict,reviewed_at:at,scan_as_of:scan??null,property:{id:p.id,address:p.address,town:p.town,state:p.state,url:p.url,link_kind:"Matched listing",kitchen_review:snapshotKitchen(p.kitchen_review)}};
+ const later=kitchenLater(p,scan);
+ return {id:p.id,verdict,reviewed_at:at,scan_as_of:scan??null,property:{id:p.id,address:p.address,town:p.town,state:p.state,url:p.url,link_kind:"Matched listing",kitchen_review:snapshotKitchen(p.kitchen_review),...(later?{price:p.price,status:p.status,kitchen_later_review:later}:{})}};
 }
 function parseKitchenVotes(raw){
  const out=new Map();
@@ -84,8 +92,9 @@ function snapshotContext(c){
   return {modeled_weight:c.modeled_weight,range_low:c.range_low,range_high:c.range_high,model_version:typeof c.model_version==="string"&&/^[0-9.]{1,15}(?:-preview)?$/.test(c.model_version)?c.model_version:null};
 }
 function makeFeedback(p,reasons,note,scan,at=new Date().toISOString()){
+  const later=kitchenLater(p,scan);
   return {id:p.id,rejected_at:at,scan_as_of:scan??null,reasons:[...new Set(reasons)].filter(r=>REASON_KEYS.includes(r)),note:String(note||"").trim().slice(0,1000),
-    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,purchase_terms:snapshotTerms(p.purchase_terms),kitchen_review:snapshotKitchen(p.kitchen_review),shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
+    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,purchase_terms:snapshotTerms(p.purchase_terms),kitchen_review:snapshotKitchen(p.kitchen_review),...(later?{kitchen_later_review:later}:{}),shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
 }
 function parseFeedback(raw){
   try{
@@ -172,7 +181,7 @@ async function decryptPersonalPack(envelope,key,subtle=globalThis.crypto?.subtle
  if(!pack)throw Error("Invalid decrypted photo pack");
  return pack;
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -264,14 +273,15 @@ function setKitchenVote(p,verdict){
  el("notice").textContent="Kitchen preference updated on this device.";
 }
 function kitchenCard(p){
- const k=snapshotKitchen(p.kitchen_review);
+ const later=kitchenLater(p,scan),k=later||snapshotKitchen(p.kitchen_review);
  const block=node("div","kitchen-card "+(k?.status==="compact_review"?"compact":k?.status==="promising_layout"?"promising":""));
  block.append(node("strong","",k?KITCHEN_LABELS[k.status]:"Kitchen layout unverified"));
  if(k){
+   if(later)block.append(node("p","seen","Reviewed "+later.observed_on+" after the inventory snapshot; exact active listing and asking price matched. Review context only; not included in snapshot score."));
    const details=[k.dimensions_ft?k.dimensions_ft.join(" × ")+" ft · approx. "+k.area_sqft+" sq ft (listed room)":null,...k.layout.map(x=>KITCHEN_FEATURES[x])].filter(Boolean);
    block.append(node("p","",details.join(" · ")));
    block.append(node("p","seen","Check usable counters, storage and walking space; listing dimensions may include dining."));
-   const url=kitchenSource(p.kitchen_review?.source_url);
+   const url=kitchenSource(later?.source_url||p.kitchen_review?.source_url);
    if(url){const link=node("a","kitchen-source","Room details source ↗");link.href=url;link.target="_blank";link.rel="noopener noreferrer";block.append(link);}
  }else block.append(node("p","seen","Need kitchen photos or room measurements."));
  const g=sourceGalleryCard(p);if(g)block.append(g);
@@ -471,10 +481,10 @@ function render(){
  el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("reviewcount").textContent=active.filter(needsConditionReview).length;el("termscount").textContent=active.filter(hasPurchaseTerms).length;el("allcount").textContent=active.length;el("savedcount").textContent=[...active,...watch].filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value,kf=el("kitchen-filter").value;
  let pool=view==="rejected"?[...feedback.values()].map(f=>[...rows,...watchRows].find(p=>p.id===f.id)||{...f.property,historical:true}):view==="negotiation"?negotiations:view==="saved"?[...active,...watch]:active;
- const items=pool.filter(p=>(view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type||(type==="Townhouse"&&p.classification_review?.architectural_form==="townhouse"))&&kitchenFilter(p,kf,currentVote(p,kitchenVotes))&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
+ const items=pool.filter(p=>(view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type||(type==="Townhouse"&&p.classification_review?.architectural_form==="townhouse"))&&kitchenFilter(p,kf,currentVote(p,kitchenVotes),scan)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(b.score??b.review_score??-1)-(a.score??a.review_score??-1)||a.price-b.price;
- items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||((b.score_context??b.review_context)?.modeled_weight??0)-((a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence · "+items.filter(p=>p.visual_review?.visual_coverage>0).length+" interior visual audits · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
+ items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes),scan)-kitchenPriority(b,currentVote(b,kitchenVotes),scan)||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||((b.score_context??b.review_context)?.modeled_weight??0)-((a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>kitchenDisplay(p,scan)).length+" with kitchen evidence · "+items.filter(p=>p.visual_review?.visual_coverage>0).length+" interior visual audits · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
 
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
