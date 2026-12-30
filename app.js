@@ -373,6 +373,17 @@ function card(p){
    c.append(detail);
  }
 
+ const ns=p.nearby_sales;
+ if(ns&&ns.same_street_count>0){
+   const detail=node("details","score-evidence");
+   detail.append(node("summary","","Nearby closed listings · "+ns.same_street_count+" same-street sales"));
+   detail.append(node("p","seen",ns.shape_compatible_count+" match basic size, bed and bath screen. Observed "+fmtDate(ns.observed_on)+(ns.after_snapshot?" (after listing snapshot)":"")+". Not a price estimate or verified condition / transaction qualification."));
+   const labels={area_sources_disagree:"area sources disagree",area_differs:"size differs",bedrooms_differ:"bedroom count differs",bathrooms_differ:"bathroom count differs",subject_form_review:"subject architectural form under review"};
+   for(const r of ns.rows){const line=node("p","seen"),a=node("a","kitchen-source",r.street+" · "+cash(r.price)+" · "+fmtDate(r.sale_date));a.href=r.source;a.target="_blank";a.rel="noopener noreferrer";line.append(a);detail.append(line);
+     const [full,quarter,half]=r.bath_parts;detail.append(node("p","seen",r.sqft.toLocaleString()+" sq ft · "+r.beds+" bed · "+full+" full / "+quarter+" ¾ / "+half+" half bath"+(r.flags.length?" · "+r.flags.map(k=>labels[k]).join("; "):" · basic shape match")));
+     if(r.alternate_sqft){const alt=node("a","kitchen-source","Alternate reported area: "+r.alternate_sqft.toLocaleString()+" sq ft");alt.href=r.alternate_source;alt.target="_blank";alt.rel="noopener noreferrer";detail.append(alt);}
+   }c.append(detail);
+ }
  const nc=p.negotiation_context;
  if(nc){
    const block=node("div","kitchen-card");
