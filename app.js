@@ -552,6 +552,13 @@ function renderEvidenceCoverage(h){
    const summary=a.kind==="external"?a.documented+"/"+a.applicable+" documented; "+a.external+" external":a.documented+"/"+a.applicable+" documented; "+a.partial+" partial";
    content.append(node("p","seen",evidenceNames[k]+": "+summary));
   }
+  if(cohort.subsequent_ownership){
+   content.append(node("p","","Later dated ownership claims (not snapshot coverage)"));
+   for(const [k,v] of Object.entries(cohort.subsequent_ownership)){
+    if(!evidenceNames[k])continue;
+    content.append(node("p","seen",evidenceNames[k]+": "+v.reported+"/"+v.applicable+" later reported; "+v.additional+" without documented snapshot claim"));
+   }
+  }
  }
  content.append(node("p","seen","Applicable denominators exclude only known association-inapplicable screening cases. Claims are not verification of actual condition; independent market recall and calibrated valuations remain unknown."));
  box.hidden=false;
