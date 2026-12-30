@@ -242,27 +242,29 @@ function gallery(p){
  if(!urls.length){
    if(p.link_kind!=="Matched listing")return node("p","photo-note","No matched photo source");
    const g=sourceGallery(p);
-   const link=node("a","open",g?"Open "+g.total+" listing photos ↗":"Open listing photos ↗");
-   link.href=g?.url||p.url;link.target="_blank";link.rel="noopener noreferrer";return link;
+   const link=node("a","photo-fallback",g?"View "+g.total+" source photos ↗":"View listing photos ↗");
+   link.href=g?.url||p.url;link.target="_blank";link.rel="noopener noreferrer";
+   const box=node("div","photo-placeholder");box.append(node("span","photo-placeholder-icon","▧"),node("span","photo-note",photoUnlock?"No current inline photos for this listing":"Inline photos not enabled on this device"),link);return box;
  }
  const frame=node("div","property-gallery"),img=node("img","property-photo"),caption=node("div","photo-caption"),controls=node("div","photo-controls");
  const source=node("a","kitchen-source");source.target="_blank";source.rel="noopener noreferrer";
- let index=0;
+ let index=0;const failed=new Set();
+ const fallback=node("a","photo-fallback","View source gallery ↗");fallback.href=sourceGallery(p)?.url||p.url;fallback.target="_blank";fallback.rel="noopener noreferrer";fallback.hidden=true;
  img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";
  function show(){
-   img.hidden=false;img.alt=p.address+" — listing photo "+(index+1);
+   fallback.hidden=true;img.hidden=false;img.alt=p.address+" — listing photo "+(index+1);
    caption.textContent=(local.length?local[index].label+" · ":"Listing photo ")+(index+1)+" of "+urls.length;
    if(local.length){source.href=local[index].source;source.textContent="Photo source ↗";}
    img.src=urls[index];
  }
- img.addEventListener("error",()=>{img.hidden=true;caption.textContent="Photo unavailable — open original listing";});
+ img.addEventListener("error",()=>{failed.add(index);const next=urls.findIndex((_,i)=>!failed.has(i));if(next>=0){index=next;show();return;}img.hidden=true;fallback.hidden=false;caption.textContent="Inline photos unavailable at the source";});
  if(urls.length>1){
    const prev=action("‹","photo-step",()=>{index=(index+urls.length-1)%urls.length;show();});
    const next=action("›","photo-step",()=>{index=(index+1)%urls.length;show();});
    prev.setAttribute("aria-label","Previous photo of "+p.address);next.setAttribute("aria-label","Next photo of "+p.address);
    controls.append(prev,caption,next);
  }else controls.append(caption);
- frame.append(img,controls);if(local.length)frame.append(source);show();return frame;
+ frame.append(img,controls,fallback);if(local.length)frame.append(source);show();return frame;
 }
 function sourceGalleryCard(p){
  const g=sourceGallery(p);
@@ -339,33 +341,54 @@ function evidenceCard(p){
  box.append(node("p","seen","Coverage is not a property score. Listing claims, sample comps and district data are not independent inspections, appraisals or school assignments."));
  return box;
 }
+function propertyHighlights(p){
+ const list=node("ul","property-highlights");
+ const add=(label,value)=>{if(!value)return;const li=node("li");li.append(node("strong","",label+": "),node("span","",value));list.append(li);};
+ const k=kitchenDisplay(p,scan);
+ add("Kitchen",k?KITCHEN_LABELS[k.status]+(k.dimensions_ft?" · "+k.dimensions_ft.join(" × ")+" ft":""):"Layout unverified");
+ const n=p.negotiation_context;
+ if(n)add("Negotiation",[Number.isFinite(n.elapsed_days)?n.elapsed_days+" calendar days since listed":null,Number.isFinite(n.cut_count)?n.cut_count+" price cut"+(n.cut_count===1?"":"s"):null,n.cut_pct?n.cut_pct+"% net reduction":null,n.required_cut?cash(n.required_cut)+" cut needed to meet ceiling":null].filter(Boolean).join(" · "));
+ const cp=p.comp_review;
+ if(cp?.count)add("Comps",cp.count+" matched sales"+(Number.isFinite(cp.ask_vs_median_ppsf_pct)?" · ask "+(cp.ask_vs_median_ppsf_pct>0?"+":"")+cp.ask_vs_median_ppsf_pct+"% vs sample $/sqft (unadjusted)":""));
+ const h=p.heating_context;
+ if(h)add("Heat / tax",[h.heat?h.heat.replaceAll("_"," "):"Heat unknown",h.heat_included===true?"heat included in HOA":h.heat_included===false?"heat not listed as included":null,Number.isFinite(h.annual_tax)?cash(h.annual_tax/12)+"/mo tax ("+h.tax_year+")":null].filter(Boolean).join(" · "));
+ const sc=p.school_context;if(sc)add("Schools",sc.district+" · "+sc.rate+"% graduation ("+sc.year+")");
+ const cur=currentScreen(p),ctx=cur||p.score_context||p.review_context;
+ if(Number.isFinite(ctx?.modeled_weight))add("Score evidence",ctx.modeled_weight.toFixed(1)+"% modeled · not verification");
+ if(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state))add("Cost caution","HOA fee discrepancy — verify");
+ if(p.ownership_evidence?.additional_fee_claims?.length)add("Cost caution","Additional fee claims — verify buyer liability");
+ if(p.availability_note)add("Availability",p.availability_note);
+ else if(p.availability_review?.latest?.provider_agrees===false)add("Availability","Provider/source discrepancy — verify");
+ if(p.listing_detail_context?.cautions?.length)add("Condition","Listing reports "+p.listing_detail_context.cautions.map(x=>x.replaceAll("_"," ")).join("; "));
+ return list;
+}
 function card(p){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
  if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
  c.append(gallery(p));
+ c.append(top);
  if(p.listing_detail_context?.staging_disclosed)c.append(node("p","association-warning","Listing discloses virtual staging — individual edited photos remain unidentified. Judge actual before/current photos; do not assume rendered rooms are real."));
  if(p.visual_review?.mixed_presentation)c.append(node("p","association-warning","Before/after or virtual staging"+(p.visual_review.presentation_basis==="owner_reported"?" reported":" flagged")+" — judge the actual before photos, not the rendered after photos."));
- c.append(top);
  const facts=node("div","facts");
- for(const f of [p.classification_review?"Condo · townhouse style":p.type,p.listing_detail_context?.cautions?.includes("studio_partition_not_separate_bedroom")?(p.beds!=null?"Provider "+p.beds+" bd; studio partition reported":"Studio-style partition reported"):p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);const ec=evidenceCard(p);if(ec)c.append(ec);
+ for(const f of [p.classification_review?"Condo · townhouse style":p.type,p.listing_detail_context?.cautions?.includes("studio_partition_not_separate_bedroom")?(p.beds!=null?"Provider "+p.beds+" bd; studio partition reported":"Studio-style partition reported"):p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);const research=node("details","property-research"),body=node("div","research-body");research.append(node("summary","","Property research & sources"),body);body.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)body.append(vr);const ec=evidenceCard(p);if(ec)body.append(ec);
  
- const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.after_snapshot)audit.append(node("p","seen","Claim reviewed "+ca.observed_on+" after the inventory snapshot; context only."));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);c.append(audit);}
+ const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.after_snapshot)audit.append(node("p","seen","Claim reviewed "+ca.observed_on+" after the inventory snapshot; context only."));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);body.append(audit);}
  const ld=p.listing_detail_context;if(ld){
   const box=node("details","score-evidence"),names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure",cooking:"Cooking",outdoor:"Outdoor space",theater:"Potential theater space"};
   const cautions={original_kitchen_baths:"Original kitchen and baths; verify condition and update budget.",carpet_replacement_suggested:"Listing suggests carpet replacement.",as_is_bath_cosmetics:"Sold as-is; listing reports cosmetic bathroom work needed.",staging_disclosed:"Some photos virtually staged; actual images not identified.",lower_level_finish_unclear:"Lower-level completion, legal use and suitability unverified.",title_or_rights_unknown:"Legal ownership and exclusive-use rights unverified.",studio_partition_not_separate_bedroom:"Listing describes studio-style sleeping space separated by a curtain; not a verified enclosed bedroom.",cosmetic_updates_suggested:"Listing suggests cosmetic updating; scope and cost unknown.",partial_renovation_unspecified:"Partial renovation reported; work completed and remaining scope unverified.",unfinished_basement:"Listing describes unfinished basement; not a verified finished theater or habitable room.",sweat_equity_reported:"Older listing describes sweat-equity opportunity; verify condition and update budget."};
   box.append(node("summary","",ld.stale_source?"Older listing details — refresh needed":ld.after_snapshot?"Later listing details — no score change":"Dated listing details — no score change"));
-  if(ld.stale_source){box.open=true;box.append(node("p","association-warning","Source display is older than the current-evidence window. Historical context only — not counted in current condition or lifestyle coverage and not used for scoring."));}
-  if(ld.cautions?.length){box.open=true;for(const k of ld.cautions)if(cautions[k])box.append(node("p","association-warning",cautions[k]));}
+  if(ld.stale_source){box.append(node("p","association-warning","Source display is older than the current-evidence window. Historical context only — not counted in current condition or lifestyle coverage and not used for scoring."));}
+  if(ld.cautions?.length){for(const k of ld.cautions)if(cautions[k])box.append(node("p","association-warning",cautions[k]));}
   for(const [k,value] of Object.entries(ld.components||{}))box.append(node("p","",(names[k]||k)+": "+value));
   for(const [k,value] of Object.entries(ld.facts||{}))box.append(node("p","",(names[k]||k)+": "+value.replaceAll("_"," ")));
   if(ld.note)box.append(node("p","seen",ld.note));
   box.append(node("p","seen","Reviewed "+fmtDate(ld.observed_on)+"; source display date "+fmtDate(ld.source_date)+". Listing claims only; no inspection, actual photo identification, room-fit verification or additional score points."));
   const a=node("a","kitchen-source","Dated listing source ↗");a.href=ld.source;a.target="_blank";a.rel="noopener noreferrer";box.append(a);
   if(ld.staging_source&&ld.staging_source!==ld.source){const b=node("a","kitchen-source","Prior staging disclosure ↗");b.href=ld.staging_source;b.target="_blank";b.rel="noopener noreferrer";box.append(b);}
-  c.append(box);
+  body.append(box);
  }
- if(p.availability_note)c.append(node("p","association-warning",p.availability_note));
+ if(p.availability_note)body.append(node("p","association-warning",p.availability_note));
  if(p.availability_review){
   const b=node("div","association");
   for(const [label,v] of [["Latest direct source",p.availability_review.latest],["Snapshot-date source",p.availability_review.snapshot]]){
@@ -377,12 +400,12 @@ function card(p){
     const link=node("a","seen","Direct source ↗");link.href=url;link.target="_blank";link.rel="noopener noreferrer";b.append(link);
    }
   }
-  c.append(b);
+  body.append(b);
  }
- const cp=p.condition_proxy;if(cp){const cpd=node("details","score-evidence");cpd.append(node("summary","",cp.weight+" additional condition rubric points modeled"));for(const f of cp.factors)cpd.append(node("p","",f.component.replaceAll("_"," ")+": "+f.points+" / "+f.weight+" points ("+f.code.replaceAll("_"," ")+")"));cpd.append(node("p","seen","Listing-reported scope only; not actual system function or inspection. No shortlist promotion."));c.append(cpd);}
- const le=p.lifestyle_evidence;if(le){const box=node("details","score-evidence");box.append(node("summary","","Lifestyle evidence · "+le.modeled_weight+" additional rubric points modeled"));for(const [k,v] of Object.entries(le.facts))box.append(node("p","",k+": "+v.replaceAll("_"," ")));for(const f of le.factors)box.append(node("p","seen",f.name+": "+f.points+" / "+f.weight+" points"));box.append(node("p","seen","Listing claims, not verified cooking conversion, outdoor rights or theater suitability."));const l=node("a","kitchen-source","Source listing");l.href=le.source;l.target="_blank";l.rel="noopener noreferrer";box.append(l);c.append(box);}
+ const cp=p.condition_proxy;if(cp){const cpd=node("details","score-evidence");cpd.append(node("summary","",cp.weight+" additional condition rubric points modeled"));for(const f of cp.factors)cpd.append(node("p","",f.component.replaceAll("_"," ")+": "+f.points+" / "+f.weight+" points ("+f.code.replaceAll("_"," ")+")"));cpd.append(node("p","seen","Listing-reported scope only; not actual system function or inspection. No shortlist promotion."));body.append(cpd);}
+ const le=p.lifestyle_evidence;if(le){const box=node("details","score-evidence");box.append(node("summary","","Lifestyle evidence · "+le.modeled_weight+" additional rubric points modeled"));for(const [k,v] of Object.entries(le.facts))box.append(node("p","",k+": "+v.replaceAll("_"," ")));for(const f of le.factors)box.append(node("p","seen",f.name+": "+f.points+" / "+f.weight+" points"));box.append(node("p","seen","Listing claims, not verified cooking conversion, outdoor rights or theater suitability."));const l=node("a","kitchen-source","Source listing");l.href=le.source;l.target="_blank";l.rel="noopener noreferrer";box.append(l);body.append(box);}
  const cl=p.classification_review;
- if(cl){const box=node("details","score-evidence");box.append(node("summary","","Condo listing · townhouse architecture"));box.append(node("p","seen","Legal ownership, association maintenance duties and title are not verified. Cost scenarios retain the broader townhouse maintenance and insurance ranges."));for(const [name,url] of [["Listing class and style",cl.class_source],["Dated listing",cl.dated_source]]){const a=node("a","kitchen-source",name+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}c.append(box);}
+ if(cl){const box=node("details","score-evidence");box.append(node("summary","","Condo listing · townhouse architecture"));box.append(node("p","seen","Legal ownership, association maintenance duties and title are not verified. Cost scenarios retain the broader townhouse maintenance and insurance ranges."));for(const [name,url] of [["Listing class and style",cl.class_source],["Dated listing",cl.dated_source]]){const a=node("a","kitchen-source",name+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}body.append(box);}
  const cr=p.comp_review;
  if(cr&&Number.isFinite(cr.count)&&cr.count>0){
    const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+(cr.form_matched?" same-form listing-reported comparison":" listing-reported comparison")+(cr.count===1?"":"s")+(cr.scope==="same_town_form"?" · same town, different street":" · "+cr.same_street+" same street")));
@@ -392,7 +415,7 @@ function card(p){
    else if(cr.proxy_eligible===false)detail.append(node("p","seen",Number.isFinite(cr.spread_pct)&&cr.spread_pct>30?"Sample spread exceeds 30%; insufficient agreement for the valuation screen.":"Sample too small for the strict valuation screen."));
    detail.append(node("p","seen","Supplemental review sample; may differ from the score sample below. Condition, HOA, financing eligibility and transaction terms are not independently adjusted. No additional score points."));
    for(const r of cr.rows||[]){const link=node("a","kitchen-source",r.address+" · "+cash(r.price)+" · "+fmtDate(r.sale_date));link.href=r.source;link.target="_blank";link.rel="noopener noreferrer";const line=node("p","seen");line.append(link);if(r.form_source){const a=node("a","kitchen-source"," · form evidence ↗");a.href=r.form_source;a.target="_blank";a.rel="noopener noreferrer";line.append(a);}detail.append(line);}
-   c.append(detail);
+   body.append(detail);
  }
 
  const ns=p.nearby_sales;
@@ -404,7 +427,7 @@ function card(p){
    for(const r of ns.rows){const line=node("p","seen"),a=node("a","kitchen-source",r.street+" · "+cash(r.price)+" · "+fmtDate(r.sale_date));a.href=r.source;a.target="_blank";a.rel="noopener noreferrer";line.append(a);detail.append(line);
      const [full,quarter,half]=r.bath_parts;detail.append(node("p","seen",r.sqft.toLocaleString()+" sq ft · "+r.beds+" bed · "+full+" full / "+quarter+" ¾ / "+half+" half bath"+(r.flags.length?" · "+r.flags.map(k=>labels[k]).join("; "):" · basic shape match")));
      if(r.alternate_sqft){const alt=node("a","kitchen-source","Alternate reported area: "+r.alternate_sqft.toLocaleString()+" sq ft");alt.href=r.alternate_source;alt.target="_blank";alt.rel="noopener noreferrer";detail.append(alt);}
-   }c.append(detail);
+   }body.append(detail);
  }
  const nc=p.negotiation_context;
  if(nc){
@@ -421,11 +444,11 @@ function card(p){
    if(nc.required_cut)block.append(node("strong","",cash(nc.required_cut)+" ("+nc.required_cut_pct+"%) reduction needed to meet ceiling — not an offer estimate."));
    if(nc.caution)block.append(node("p","seen",nc.caution));
    block.append(node("p","seen","Signals only; verify availability, condition and comparable sales. Calendar elapsed time may include time off market."));
-   const source=node("a","kitchen-source",nc.source_kind==="address_search"?"Find listing to verify ↗":"Listing history source ↗");source.href=nc.source;source.target="_blank";source.rel="noopener noreferrer";block.append(source);c.append(block);
+   const source=node("a","kitchen-source",nc.source_kind==="address_search"?"Find listing to verify ↗":"Listing history source ↗");source.href=nc.source;source.target="_blank";source.rel="noopener noreferrer";block.append(source);body.append(block);
  }
 
  const lf=p.listing_features;
- if(lf){const box=node("div","kitchen-card"),kind={assigned:"assigned",common:"common/shared",deeded:"deeded",open:"open",off_street:"off-street"},pets={allowed:"Pets reportedly allowed",restricted:"Pets subject to restrictions",prohibited:"No pets reported"};box.append(node("strong","","Parking and pet policy"));if(Number.isInteger(lf.parking_spaces))box.append(node("p","",lf.parking_spaces+" "+(kind[lf.parking_type]||"reported")+" parking space"+(lf.parking_spaces===1?"":"s")));if(pets[lf.pet_policy])box.append(node("p",lf.pet_policy==="prohibited"?"association-warning":"",pets[lf.pet_policy]));else box.append(node("p","seen","Pet policy unknown"));box.append(node("p","seen","Listing claims; verify actual parking rights and current association rules."));const link=node("a","kitchen-source","Listing facts source");link.href=lf.source;link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);}
+ if(lf){const box=node("div","kitchen-card"),kind={assigned:"assigned",common:"common/shared",deeded:"deeded",open:"open",off_street:"off-street"},pets={allowed:"Pets reportedly allowed",restricted:"Pets subject to restrictions",prohibited:"No pets reported"};box.append(node("strong","","Parking and pet policy"));if(Number.isInteger(lf.parking_spaces))box.append(node("p","",lf.parking_spaces+" "+(kind[lf.parking_type]||"reported")+" parking space"+(lf.parking_spaces===1?"":"s")));if(pets[lf.pet_policy])box.append(node("p",lf.pet_policy==="prohibited"?"association-warning":"",pets[lf.pet_policy]));else box.append(node("p","seen","Pet policy unknown"));box.append(node("p","seen","Listing claims; verify actual parking rights and current association rules."));const link=node("a","kitchen-source","Listing facts source");link.href=lf.source;link.target="_blank";link.rel="noopener noreferrer";box.append(link);body.append(box);}
  const ac=p.assessor_context;
  if(ac&&Number.isInteger(ac.fiscal_year)&&Number.isFinite(ac.assessed_value)){
    const box=node("div","kitchen-card");box.append(node("strong","","Municipal assessor · FY"+ac.fiscal_year));
@@ -444,7 +467,7 @@ function card(p){
      box.append(node("p","seen","July 2026 archive; transaction qualification unknown. Not necessarily the last sale today, an arm’s-length purchase, or a basis for an offer."));
    }
    box.append(node("p","seen","Historical assessor record; verify current tax bill, area and unit with the town. No appraisal or inspection."));
-   const link=node("a","kitchen-source","MassGIS assessor data ↗");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);
+   const link=node("a","kitchen-source","MassGIS assessor data ↗");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);body.append(box);
  }
  const ar=p.archived_transfer_context;
  if(ar&&ar.qualification==="unknown_recorded_last_transfer"&&Number.isInteger(ar.n)&&ar.n>=10&&Number.isInteger(ar.at_or_below_400k)&&ar.at_or_below_400k>=0&&ar.at_or_below_400k<=ar.n&&Number.isFinite(ar.median_recorded_price)){
@@ -452,7 +475,7 @@ function card(p){
    box.append(node("p","",ar.at_or_below_400k.toLocaleString()+" of "+ar.n.toLocaleString()+" recorded transfers at or below $400,000 · median "+cash(ar.median_recorded_price)));
    box.append(node("p","seen","FY"+ar.fiscal_year+" assessor archive · recorded dates "+fmtDate(ar.first_date)+" – "+fmtDate(ar.last_date)+"."));
    box.append(node("p","seen","Latest recorded transfer per parcel only; qualification, concessions and condition unknown. Incomplete historical sample, not market inventory, an appraisal or an appreciation forecast. Not used for scoring."));
-   const link=node("a","kitchen-source","MassGIS archive source");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);
+   const link=node("a","kitchen-source","MassGIS archive source");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);body.append(box);
  }
  for(const own of [p.ownership_evidence,p.ownership_later_evidence].filter(Boolean)){
    const box=node("details","score-evidence"),fee=own.listing_fee_monthly;
@@ -478,7 +501,7 @@ function card(p){
    if(own.listed_utilities?.length)box.append(node("p","seen","Listed fee utilities: "+own.listed_utilities.join(", ")+". Other inclusions unknown."));
    box.append(node("p","seen","Broker display date "+fmtDate(own.source_date)+". Listing claims only; verify current bill, fee inclusions and assessments."));
    for(const [name,url] of [["Dated listing",own.source],["Monthly fee source",own.fee_source],["Earlier alternative fee source",own.alternate_fee_source]])if(url){const a=node("a","kitchen-source",name+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}
-   c.append(box);
+   body.append(box);
  }
  const hc=p.heating_context, sc=p.school_context;
  if(hc){
@@ -489,13 +512,13 @@ function card(p){
    if(hc.utilities?.length)heat.append(node("p","","Reported HOA utilities: "+hc.utilities.map(x=>x.replaceAll("_"," ")).join(", ")));
    if(Number.isFinite(hc.annual_tax))heat.append(node("p","","Listing tax: "+cash(hc.annual_tax/12)+"/mo ("+hc.tax_year+")"));
    heat.append(node("p","seen","Request 12 months of bills; confirm fee inclusions and heating system."));
-   const link=node("a","kitchen-source","Heating / fee source ↗");link.href=hc.source;link.target="_blank";link.rel="noopener noreferrer";heat.append(link);c.append(heat);
+   const link=node("a","kitchen-source","Heating / fee source ↗");link.href=hc.source;link.target="_blank";link.rel="noopener noreferrer";heat.append(link);body.append(heat);
  }
  if(sc){const school=node("details","score-evidence");school.append(node("summary","",sc.district+" · school outcomes"));const secondary=sc.measure==="nh_secondary_four_year";school.append(node("p","",sc.year+" "+(secondary?"reported four-year":"MA standard four-year")+" graduation: "+sc.rate+"%"+(sc.cohort?" · cohort "+sc.cohort:" · cohort count unverified")));
  if(sc.adjusted){school.append(node("p","",sc.adjusted.year+" adjusted cohort: "+sc.adjusted.rate+"% · cohort "+sc.adjusted.cohort));const a=node("a","kitchen-source","Official adjusted data ↗");a.href=sc.adjusted.source;a.target="_blank";a.rel="noopener noreferrer";school.append(a);}
  if(sc.prior_rates?.length)school.append(node("p","seen","Prior secondary reports: "+sc.prior_rates.map(x=>x.year+" "+x.rate+"%").join(" · ")));
  if(sc.alternate_report){const a=node("a","kitchen-source","District plan reports "+sc.alternate_report.rate+"% ↗");a.href=sc.alternate_report.source;a.target="_blank";a.rel="noopener noreferrer";school.append(node("p","association-warning","Separate district report differs. Reconcile definition before using either figure."),a);}
- school.append(node("p","seen",secondary?"Secondary summary; not cross-state comparable; no historical score points. Verify district and assignment.":"Standard rate is a provisional preference proxy; adjusted rate is descriptive. Verify assignment. Neither predicts appreciation."));const link=node("a","kitchen-source",secondary?"Secondary district summary ↗":"Official district report ↗");link.href=sc.source;link.target="_blank";link.rel="noopener noreferrer";school.append(link);c.append(school);}
+ school.append(node("p","seen",secondary?"Secondary summary; not cross-state comparable; no historical score points. Verify district and assignment.":"Standard rate is a provisional preference proxy; adjusted rate is descriptive. Verify assignment. Neither predicts appreciation."));const link=node("a","kitchen-source",secondary?"Secondary district summary ↗":"Official district report ↗");link.href=sc.source;link.target="_blank";link.rel="noopener noreferrer";school.append(link);body.append(school);}
 
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
  const current=currentScreen(p);
@@ -509,7 +532,7 @@ function card(p){
    for(const [key,label] of Object.entries(names)){const g=current.groups?.[key];if(g&&Number.isFinite(g.modeled)&&Number.isFinite(g.total))details.append(node("p","seen",label+": "+g.modeled.toFixed(1)+" / "+g.total+" rubric points modeled"));}
    if(Array.isArray(current.factors))for(const f of current.factors)if(typeof f.id==="string"&&typeof f.basis==="string"&&Number.isFinite(f.weight))details.append(node("p","seen",f.id.replaceAll("_"," ")+": "+f.weight.toFixed(1)+" modeled · "+f.basis));
    if(Number.isFinite(current.historical_score))details.append(node("p","seen","Historical score: "+current.historical_score.toFixed(1)+"/100 · "+current.historical_weight+"% modeled · "+fmtDate(current.inventory_as_of)+"."));
-   c.append(details);
+   body.append(details);
  }
  else if(typeof p.score==="number"&&Number.isFinite(p.score)){
    const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);
@@ -524,8 +547,8 @@ function card(p){
      if(h&&Number.isFinite(h.cagr_5y)) evidence.append(node("p","","Town / property type: "+h.cagr_5y.toFixed(2)+"% annualized over 5 years (Zillow ZHVI, "+fmtDate(h.as_of)+"). Historical only; no forecast points awarded."));
      if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Screening-model sale sample: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
      const townDetail=townPreferenceDetail(ctx);if(townDetail)evidence.append(townDetail);
-     c.append(evidence);
-   }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
+     body.append(evidence);
+   }else body.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
  }
  else if(Number.isFinite(p.review_score)&&p.review_context){
    const score=node("div","score",p.review_score.toFixed(1)+"/100 ");score.append(node("small","","Review priority · not shortlisted"));c.append(score);
@@ -534,10 +557,11 @@ function card(p){
    evidence.append(node("summary","",rc.modeled_weight+"% of rubric modeled"));
    evidence.append(node("p","","Conditional range: "+rc.range_low+"–"+rc.range_high+"/100. Condition and other essential factors may be unknown. This is a triage midpoint, not a deal score or a recommendation."));
    const townDetail=townPreferenceDetail(rc);if(townDetail)evidence.append(townDetail);
-   c.append(evidence);
+   body.append(evidence);
  }else c.append(node("div","seen","Score withheld · more evidence needed"));
  if(hasPurchaseTerms(p))c.append(node("p","association-warning",snapshotTerms(p.purchase_terms).map(t=>t.label).join(" · ")+" — listing-reported; confirm before pursuing."));
  if(p.association_review)c.append(node("p","association-warning",p.association_review+" — ask for documents."));
+ c.append(propertyHighlights(p));
  if(rejected){
    const detail=node("div","feedback-detail");detail.append(node("strong","","Your feedback"),node("p","",rejected.reasons.map(r=>REASONS[r]).filter(Boolean).join(" · ")||"No reason specified"));
    if(rejected.note)detail.append(node("p","note",rejected.note));
@@ -550,6 +574,7 @@ function card(p){
  }else{
    const b=action("Not for me","reject",()=>openFeedback(p));b.setAttribute("aria-label","Not for me: "+p.address);c.append(b);
  }
+ c.append(research);
  c.append(node("p","seen","Last seen "+fmtDate(p.observed)+" · "+p.link_kind));return c;
 }
 function renderCurrentCoverage(h){
@@ -568,7 +593,7 @@ function render(){
  const items=pool.filter(p=>(view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type||(type==="Townhouse"&&p.classification_review?.architectural_form==="townhouse"))&&kitchenFilter(p,kf,currentVote(p,kitchenVotes),scan)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.score??b.score??b.review_score??-1)-(currentScreen(a)?.score??a.score??a.review_score??-1)||a.price-b.price;
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes),scan)-kitchenPriority(b,currentVote(b,kitchenVotes),scan)||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.modeled_weight??(b.score_context??b.review_context)?.modeled_weight??0)-(currentScreen(a)?.modeled_weight??(a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>kitchenDisplay(p,scan)).length+" with kitchen evidence · "+items.filter(p=>p.visual_review?.visual_coverage>0).length+" interior visual audits · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" with inline photo references · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>kitchenDisplay(p,scan)).length+" with kitchen evidence · "+items.filter(p=>p.visual_review?.visual_coverage>0).length+" interior visual audits · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
 
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
@@ -579,6 +604,7 @@ function render(){
    const summary=Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([r,n])=>REASONS[r]+": "+n).join(" · ");
    el("feedback-summary").textContent=summary||"Reasons are optional. Your feedback helps identify scoring mistakes.";
  }
+ const photoStatus=el("photo-status");if(photoStatus){photoStatus.textContent=photoRefreshStatus||(!photoUnlock?"Inline photos are device-specific. Open your private photo-enabled bookmark to activate them; source galleries work without it.":"");photoStatus.hidden=!photoStatus.textContent;}
  const list=el("list");list.replaceChildren();
  if(!items.length)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":view==="rejected"?"No hidden properties match these filters.":"No properties match these filters."));
  else for(const p of items)list.append(card(p));
