@@ -118,6 +118,7 @@ function feedbackExport(map){
 }
 // Only URLs vetted by the private exporter reach the public manifest. Reject malformed input again.
 function listingPhotos(p, today=new Date().toISOString().slice(0,10)){
+ if(p.photo_warning)return [];
  if(typeof p.photos_valid_through!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(p.photos_valid_through)||p.photos_valid_through<today)return [];
  if(p.link_kind!=="Matched listing"||!Array.isArray(p.photo_urls))return [];
  return [...new Set(p.photo_urls.filter(s=>typeof s==="string"&&s.length<=1000&&/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_./~-]+\.(?:jpg|jpeg|png|webp)$/i.test(s)&&!s.split("/").includes("..")))].slice(0,5);
@@ -148,6 +149,7 @@ function personalPack(raw){
  }catch{return null;}
 }
 function personalPhotos(p,pack,today=new Date().toISOString().slice(0,10)){
+ if(p.photo_warning)return [];
  if(!pack||p.link_kind!=="Matched listing"||p.status!=="Reported active"&&p.status!=="Exceptional only"&&p.status!=="On hold"&&p.status!=="Verify listing details"&&p.status!=="Verify availability")return [];
  const r=pack.entries.find(x=>x.id===p.id&&x.listing_url===p.url);
  if(!r)return [];
@@ -220,7 +222,13 @@ function restoreItem(id){feedback.delete(id);storeFeedback();render();el("notice
 function gallery(p){
  const local=personalPhotos(p,photoPack);
  const urls=local.length?local.map(x=>x.url):listingPhotos(p);
- if(!urls.length)return node("p","photo-note",p.link_kind==="Matched listing"?"Photos on original listing":"No matched photo source");
+ if(p.photo_warning)return node("p","association-warning","Some listing photos depict another unit. Check actual unit before judging condition.");
+ if(!urls.length){
+   if(p.link_kind!=="Matched listing")return node("p","photo-note","No matched photo source");
+   const g=sourceGallery(p);
+   const link=node("a","open",g?"Open "+g.total+" listing photos ↗":"Open listing photos ↗");
+   link.href=g?.url||p.url;link.target="_blank";link.rel="noopener noreferrer";return link;
+ }
  const frame=node("div","property-gallery"),img=node("img","property-photo"),caption=node("div","photo-caption"),controls=node("div","photo-controls");
  const source=node("a","kitchen-source");source.target="_blank";source.rel="noopener noreferrer";
  let index=0;
