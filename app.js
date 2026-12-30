@@ -320,10 +320,10 @@ function card(p){
  const le=p.lifestyle_evidence;if(le){const box=node("details","score-evidence");box.append(node("summary","","Lifestyle evidence · "+le.modeled_weight+" additional rubric points modeled"));for(const [k,v] of Object.entries(le.facts))box.append(node("p","",k+": "+v.replaceAll("_"," ")));for(const f of le.factors)box.append(node("p","seen",f.name+": "+f.points+" / "+f.weight+" points"));box.append(node("p","seen","Listing claims, not verified cooking conversion, outdoor rights or theater suitability."));const l=node("a","kitchen-source","Source listing");l.href=le.source;l.target="_blank";l.rel="noopener noreferrer";box.append(l);c.append(box);}
  const cr=p.comp_review;
  if(cr&&Number.isFinite(cr.count)&&cr.count>0){
-   const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+" matched closed sale"+(cr.count===1?"":"s")+" · "+cr.same_street+" same street"));
+   const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+" listing-reported comparison"+(cr.count===1?"":"s")+" · "+cr.same_street+" same street"));
    detail.append(node("p","","Asking $/sq ft "+(cr.ask_vs_median_ppsf_pct>=0?"+":"")+cr.ask_vs_median_ppsf_pct+"% relative to sample median."));
    if(cr.count>=3)detail.append(node("p","","Size-scaled sample median "+cash(cr.reference_price)+" · observed sample range "+cash(cr.sample_low)+"–"+cash(cr.sample_high)+". This is not a valuation interval."));
-   detail.append(node("p","seen","Listing-reported sales; condition, HOA, financing eligibility and transaction terms are not independently adjusted. No additional score points."));
+   detail.append(node("p","seen","Supplemental review sample; may differ from the score sample below. Condition, HOA, financing eligibility and transaction terms are not independently adjusted. No additional score points."));
    for(const r of cr.rows||[]){const link=node("a","kitchen-source",r.address+" · "+cash(r.price)+" · "+fmtDate(r.sale_date));link.href=r.source;link.target="_blank";link.rel="noopener noreferrer";const line=node("p","seen");line.append(link);detail.append(line);}
    c.append(detail);
  }
@@ -339,7 +339,7 @@ function card(p){
    if(nc.watch_tier==="stretch_research")block.append(node("p","seen","Stretch research only — requires substantial negotiation."));
    if(nc.prior_listed)block.append(node("p","seen","Earlier campaign began "+fmtDate(nc.prior_listed)+"; not continuous days on market."));
    if(nc.local_median_dom)block.append(node("p","seen","Local same-type median DOM "+nc.local_median_dom+" days ("+nc.local_sales+" reported sales)."));
-   if(nc.comp_count)block.append(node("p","seen","Ask vs prior closed-sale sample $/sqft: "+(nc.ask_vs_sample_ppsf_pct>=0?"+":"")+nc.ask_vs_sample_ppsf_pct+"% · "+nc.comp_count+" comps; unadjusted, not fair value."));
+   if(nc.comp_count)block.append(node("p","seen","Ask vs screening-model sale sample $/sqft: "+(nc.ask_vs_sample_ppsf_pct>=0?"+":"")+nc.ask_vs_sample_ppsf_pct+"% · "+nc.comp_count+" comps; unadjusted, not fair value."));
    if(nc.required_cut)block.append(node("strong","",cash(nc.required_cut)+" ("+nc.required_cut_pct+"%) reduction needed to meet ceiling — not an offer estimate."));
    if(nc.caution)block.append(node("p","seen",nc.caution));
    block.append(node("p","seen","Signals only; verify availability, condition and comparable sales. Calendar elapsed time may include time off market."));
@@ -355,6 +355,12 @@ function card(p){
    const facts=[];if(Number.isFinite(ac.assessor_sqft))facts.push(ac.assessor_sqft.toLocaleString()+" assessor sq ft");if(Number.isInteger(ac.year_built))facts.push("Built "+ac.year_built);
    if(facts.length)box.append(node("p","",facts.join(" · ")));
    if(Number.isFinite(ac.historical_tax_estimate))box.append(node("p","","FY"+ac.fiscal_year+" calculated tax: "+cash(ac.historical_tax_estimate/12)+"/mo"));
+   const tr=ac.last_recorded_transfer;
+   if(tr&&typeof tr.date==="string"){
+     const price=tr.classification==="qualification_unknown"&&Number.isFinite(tr.reported_price)?" · reported "+cash(tr.reported_price):" · amount unavailable or nominal";
+     box.append(node("p","","Last transfer in archive: "+fmtDate(tr.date)+price));
+     box.append(node("p","seen","July 2026 archive; transaction qualification unknown. Not necessarily the last sale today, an arm’s-length purchase, or a basis for an offer."));
+   }
    box.append(node("p","seen","Historical assessor record; verify current tax bill, area and unit with the town. No appraisal or inspection."));
    const link=node("a","kitchen-source","MassGIS assessor data ↗");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);
  }
@@ -383,7 +389,7 @@ function card(p){
      if(Number.isFinite(ctx.heating_points))evidence.append(node("p","","Heating preference: "+ctx.heating_points+" / 3 points (provisional; not actual energy costs)."));
      const h=ctx.town_history, cc=ctx.closed_comps;
      if(h&&Number.isFinite(h.cagr_5y)) evidence.append(node("p","","Town / property type: "+h.cagr_5y.toFixed(2)+"% annualized over 5 years (Zillow ZHVI, "+fmtDate(h.as_of)+"). Historical only; no forecast points awarded."));
-     if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Listing-reported closed sales: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
+     if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Screening-model sale sample: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
      const townDetail=townPreferenceDetail(ctx);if(townDetail)evidence.append(townDetail);
      c.append(evidence);
    }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
