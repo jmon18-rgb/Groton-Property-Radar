@@ -306,6 +306,18 @@ function visualReviewCard(p){
  box.append(node("p","seen","Photos cannot establish system function, hidden damage or structural condition. No purchase score points awarded."));
  const a=node("a","kitchen-source","Review source gallery ↗");a.href=v.source;a.target="_blank";a.rel="noopener noreferrer";box.append(a);return box;
 }
+const evidenceNames={listing_link:"Matched listing",status_price:"Dated status / price",kitchen_layout:"Kitchen dimensions and layout",condition_components:"Eight component claims",current_state_photos:"Current/before interior photos",tax_claim:"Listing tax and year",heat_fuel:"Heating fuel",hoa_fee:"Sourced HOA fee",heat_included:"Heat included",closed_comps:"Comparable sale sample",parcel:"Assessor parcel context",school_context:"Official district context",cooking:"Cooking appliance",outdoor:"Outdoor space",theater:"Potential theater room",association_docs:"Association documents",inspection:"Physical inspection",qualified_valuation:"Validated valuation"};
+const evidenceLabels={documented:"Documented",partial:"Partial",missing:"Unknown",external:"Requires external verification",not_applicable:"Not applicable"};
+function evidenceCard(p){
+ const a=p.evidence_audit;if(!a)return null;
+ const names=Object.keys(evidenceNames).filter(k=>a[k]&&a[k]!=="not_applicable");
+ const n=names.filter(k=>a[k]==="documented").length;
+ const box=node("details","score-evidence");
+ box.append(node("summary","",n+"/"+names.length+" evidence categories documented"));
+ for(const k of names)box.append(node("p","",evidenceNames[k]+": "+evidenceLabels[a[k]]));
+ box.append(node("p","seen","Coverage is not a property score. Listing claims, sample comps and district data are not independent inspections, appraisals or school assignments."));
+ return box;
+}
 function card(p){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
@@ -314,7 +326,7 @@ function card(p){
  if(p.visual_review?.mixed_presentation)c.append(node("p","association-warning","Before/after or virtual staging"+(p.visual_review.presentation_basis==="owner_reported"?" reported":" flagged")+" — judge the actual before photos, not the rendered after photos."));
  c.append(top);
  const facts=node("div","facts");
- for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);
+ for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);const ec=evidenceCard(p);if(ec)c.append(ec);
  
  const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);c.append(audit);}
  if(p.availability_note)c.append(node("p","association-warning",p.availability_note));
@@ -480,6 +492,22 @@ try{
  }
 }catch{}
 if(photoUnlock)refreshPersonalPhotos(photoUnlock);
+function renderEvidenceCoverage(h){
+ const box=el("evidence-coverage"),content=el("evidence-coverage-content");
+ if(!box||!content||h?.schema!=="evidence-coverage-v1")return;
+ content.replaceChildren();
+ for(const [name,cohort] of [["All in-budget properties",h.all],["Standard active review cohort",h.standard_active]]){
+  if(!cohort||!Number.isInteger(cohort.properties))continue;
+  content.append(node("p","",name+" ("+cohort.properties+")"));
+  for(const [k,a] of Object.entries(cohort.axes||{})){
+   if(!evidenceNames[k])continue;
+   const summary=a.kind==="external"?a.documented+"/"+a.applicable+" documented; "+a.external+" external":a.documented+"/"+a.applicable+" documented; "+a.partial+" partial";
+   content.append(node("p","seen",evidenceNames[k]+": "+summary));
+  }
+ }
+ content.append(node("p","seen","Applicable denominators exclude only known association-inapplicable screening cases. Claims are not verification of actual condition; independent market recall and calibrated valuations remain unknown."));
+ box.hidden=false;
+}
 function renderInventoryHealth(h){
  const box=el("inventory-health"),content=el("inventory-health-content");
  if(!box||!content||!h||!Number.isInteger(h.provider_active_in_budget))return;
@@ -487,13 +515,13 @@ function renderInventoryHealth(h){
  const add=t=>content.append(node("p","seen",t));
  add(h.provider_total_reconciled?"Provider pagination: "+h.provider_returned+" / "+h.provider_reported_total+" regional results reconciled (provider scope only).":"Provider pagination not fully reconciled.");
  add(h.provider_fresh+" / "+h.provider_active_in_budget+" in-budget provider records dated within 7 days of the snapshot; "+h.provider_stale+" stale, "+h.provider_missing_or_conflicting_date+" missing or conflicting dates.");
- add(h.canonical_in_budget+" distinct in-budget listings across "+h.towns_with_canonical_rows+" / "+h.towns_configured+" configured towns.");
+ add(h.canonical_in_budget+" distinct in-budget listings across "+h.towns_with_canonical_rows+" / "+h.towns_configured+" configured towns."+(h.canonical_aliases_consolidated?" "+h.canonical_aliases_consolidated+" duplicate aliases consolidated.":""));
  add(h.recent_dated_reference?"Recent dated independent direct-listing sample: "+h.recent_exact+" / "+h.recent_dated_reference+" exact matches.":"No recent, dated, unrestricted direct-listing reference sample.");
  if(h.index_active>0)add("Dated broker-index sample: "+h.index_exact+" / "+h.index_active+" active-looking exact matches; "+h.index_mls_only+" MLS-only identity review; "+h.index_not_found+" not found; "+h.index_nonactive_in_provider+" status conflicts. Index status is not direct verification.");
  if(Array.isArray(h.towns)){const empty=h.towns.filter(t=>t.canonical_count===0).map(t=>t.town+", "+t.state);if(empty.length)add("No in-budget rows observed: "+empty.join(" · ")+". This does not confirm empty markets.");}
  add("Independent market-wide recall remains unknown. No added paid calls for this audit.");
  box.hidden=false;
 }
-fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{renderInventoryHealth(d.inventory_health);rows=d.properties;watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
+fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{renderInventoryHealth(d.inventory_health);renderEvidenceCoverage(d.evidence_coverage);rows=d.properties;watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
 }
 
