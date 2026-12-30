@@ -47,3 +47,13 @@
  .compare-table .seen{font-size:11px}.intro .updated{font-size:12px}
  .resultbar{flex-direction:row;justify-content:space-between;align-items:baseline;margin:10px 0 6px}.resultbar p{white-space:nowrap;font-size:13px}#viewnote{font-size:12px;text-align:right}
 }
+.condition-panel{padding:8px 10px;border:1px solid #c6d9ce;border-radius:10px;color:#25453a;font-size:14px;background:#f4f9f5}
+.condition-panel summary{cursor:pointer;line-height:1.65}
+.condition-panel summary span{font-size:13px;margin-left:8px;display:inline-block}
+.condition-panel .check-warn{color:#86441c;font-weight:650}
+.condition-panel ul{padding-left:18px;margin:8px 0}
+.condition-panel li{margin:5px 0}
+.condition-panel p{margin:8px 0}
+.condition-label,#condition-tools label{display:grid;gap:4px;font-weight:650;font-size:14px;max-width:100%}
+.condition-label select,#condition-tools select{width:100%;min-width:0;font-size:16px;background:white;color:#203c30;border:1px solid #a8c4b6;border-radius:7px;padding:8px;min-height:44px}
+#condition-tools{max-width:390px;margin:0 0 8px}
