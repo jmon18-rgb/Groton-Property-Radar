@@ -293,15 +293,18 @@ function card(p){
  if(nc){
    const block=node("div","kitchen-card");
    block.append(node("strong","",nc.flags.length?"Negotiation signals":"Listing history"));
-   block.append(node("p","",nc.elapsed_days+" calendar days since listed · "+nc.cut_count+" price cuts"));
-   block.append(node("p","",cash(nc.original_ask)+" original asking price · "+nc.cut_pct+"% net reduction"));
+   block.append(node("p","",nc.elapsed_days+" calendar days since listed"+(Number.isFinite(nc.cut_count)?" · "+nc.cut_count+" price cuts":" · Price-cut history unavailable")));
+   if(Number.isFinite(nc.provider_dom))block.append(node("p","seen","Provider reported "+nc.provider_dom+" days on market."));
+   if(Number.isFinite(nc.original_ask))block.append(node("p","",cash(nc.original_ask)+" original asking price · "+nc.cut_pct+"% net reduction"));
+   if(nc.watch_tier==="deep_discount_research")block.append(node("strong","","Deep-discount research only — no evidence seller will accept the required reduction."));
+   if(nc.watch_tier==="stretch_research")block.append(node("p","seen","Stretch research only — requires substantial negotiation."));
    if(nc.prior_listed)block.append(node("p","seen","Earlier campaign began "+fmtDate(nc.prior_listed)+"; not continuous days on market."));
    if(nc.local_median_dom)block.append(node("p","seen","Local same-type median DOM "+nc.local_median_dom+" days ("+nc.local_sales+" reported sales)."));
    if(nc.comp_count)block.append(node("p","seen","Ask vs prior closed-sale sample $/sqft: "+(nc.ask_vs_sample_ppsf_pct>=0?"+":"")+nc.ask_vs_sample_ppsf_pct+"% · "+nc.comp_count+" comps; unadjusted, not fair value."));
    if(nc.required_cut)block.append(node("strong","",cash(nc.required_cut)+" ("+nc.required_cut_pct+"%) reduction needed to meet ceiling — not an offer estimate."));
    if(nc.caution)block.append(node("p","seen",nc.caution));
    block.append(node("p","seen","Signals only; verify availability, condition and comparable sales. Calendar elapsed time may include time off market."));
-   const source=node("a","kitchen-source","Listing history source ↗");source.href=nc.source;source.target="_blank";source.rel="noopener noreferrer";block.append(source);c.append(block);
+   const source=node("a","kitchen-source",nc.source_kind==="address_search"?"Find listing to verify ↗":"Listing history source ↗");source.href=nc.source;source.target="_blank";source.rel="noopener noreferrer";block.append(source);c.append(block);
  }
 
  const hc=p.heating_context, sc=p.school_context;
@@ -367,12 +370,12 @@ function render(){
  let pool=view==="rejected"?[...feedback.values()].map(f=>[...rows,...watchRows].find(p=>p.id===f.id)||{...f.property,historical:true}):view==="negotiation"?negotiations:view==="saved"?[...active,...watch]:active;
  const items=pool.filter(p=>(view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&kitchenFilter(p,kf,currentVote(p,kitchenVotes))&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(b.score??b.review_score??-1)-(a.score??a.review_score??-1)||a.price-b.price;
- items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||((b.score_context??b.review_context)?.modeled_weight??0)-((a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
+ items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||((b.score_context??b.review_context)?.modeled_weight??0)-((a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
  el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
 
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
- el("viewnote").textContent=view==="negotiation"?"Stale listings, cuts and relistings; above-ceiling leads are watch only, not affordable at asking price":view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
+ el("viewnote").textContent=view==="negotiation"?"Stale listings and cuts; research asking prices up to $1M. Above-ceiling leads are watch only, never affordable at asking price.":view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
  el("feedback-tools").hidden=view!=="rejected";el("copy-feedback").disabled=feedback.size===0;
  if(view==="rejected"){
    const counts={};for(const f of feedback.values())for(const r of f.reasons)if(REASONS[r])counts[r]=(counts[r]||0)+1;
