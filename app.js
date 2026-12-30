@@ -289,6 +289,19 @@ function card(p){
  c.append(gallery(p),top);
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));
+ const hc=p.heating_context, sc=p.school_context;
+ if(hc){
+   const names={natural_gas:"Natural gas",electric_baseboard:"Electric baseboard — higher-cost caution",electric_unspecified:"Electric — system unverified",oil_pellet:"Oil / pellet",oil_electric_baseboard:"Oil + electric baseboard",forced_air_fuel_unknown:"Forced air — fuel unknown",heat_pump:"Heat pump — check efficiency"};
+   const heat=node("div","kitchen-card");
+   heat.append(node("strong","",names[hc.heat]||"Heating unverified"));
+   heat.append(node("p","seen",hc.heat_included===true?"Heat reported included in HOA":hc.heat_included===false?"Heat not listed among HOA inclusions":"Heat billing unverified"));
+   if(hc.utilities?.length)heat.append(node("p","","Reported HOA utilities: "+hc.utilities.map(x=>x.replaceAll("_"," ")).join(", ")));
+   if(Number.isFinite(hc.annual_tax))heat.append(node("p","","Listing tax: "+cash(hc.annual_tax/12)+"/mo ("+hc.tax_year+")"));
+   heat.append(node("p","seen","Request 12 months of bills; confirm fee inclusions and heating system."));
+   const link=node("a","kitchen-source","Heating / fee source ↗");link.href=hc.source;link.target="_blank";link.rel="noopener noreferrer";heat.append(link);c.append(heat);
+ }
+ if(sc){const school=node("div","kitchen-card");school.append(node("strong","",sc.district+" district"));school.append(node("p","",sc.year+" four-year graduation: "+sc.rate+"%"+(sc.cohort?" · cohort "+sc.cohort:"")));school.append(node("p","seen","One outcome only; verify school assignment. No appreciation prediction."));const link=node("a","kitchen-source","District data ↗");link.href=sc.source;link.target="_blank";link.rel="noopener noreferrer";school.append(link);c.append(school);}
+
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
  if(typeof p.score==="number"&&Number.isFinite(p.score)){
    const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);
@@ -297,7 +310,8 @@ function card(p){
      const evidence=node("details","score-evidence");
      evidence.append(node("summary","",ctx.modeled_weight.toFixed(1).replace(/\.0$/,"")+"% of rubric modeled"));
      evidence.append(node("p","","Conditional score range: "+ctx.range_low.toFixed(1)+"–"+ctx.range_high.toFixed(1)+"/100. Remaining criteria have not been modeled. The score is a midpoint for sorting, not a validated valuation or statistical confidence interval."));
-     if(ctx.model_version==="1.5-preview") evidence.append(node("p","","Kitchen layout: "+(Number.isFinite(ctx.kitchen_points)?ctx.kitchen_points.toFixed(2)+" / 5 points":"not scored — insufficient size/layout evidence")+". Listing proxy; confirm usable space and clearances in person."));
+     if(["1.5-preview","1.6-preview"].includes(ctx.model_version)) evidence.append(node("p","","Kitchen layout: "+(Number.isFinite(ctx.kitchen_points)?ctx.kitchen_points.toFixed(2)+" / 5 points":"not scored — insufficient size/layout evidence")+". Listing proxy; confirm usable space and clearances in person."));
+     if(Number.isFinite(ctx.heating_points))evidence.append(node("p","","Heating preference: "+ctx.heating_points+" / 3 points (provisional; not actual energy costs)."));
      const h=ctx.town_history, cc=ctx.closed_comps;
      if(h&&Number.isFinite(h.cagr_5y)) evidence.append(node("p","","Town / property type: "+h.cagr_5y.toFixed(2)+"% annualized over 5 years (Zillow ZHVI, "+fmtDate(h.as_of)+"). Historical only; no forecast points awarded."));
      if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Verified listing-reported closed sales: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
