@@ -87,14 +87,20 @@ function kitchenVoteExport(votes){
  return JSON.stringify({schema:"groton-radar-kitchen-votes-v1",exported_at:new Date().toISOString(),count:votes.size,entries:[...votes.values()].sort((a,b)=>b.reviewed_at.localeCompare(a.reviewed_at))},null,2);
 }
 
+function currentScreen(p){
+ const s=p?.current_screen;
+ return s?.schema==="current-screen-v1"&&[s.score,s.modeled_weight,s.documented_weight,s.estimated_weight,s.unknown_weight,s.range_low,s.range_high].every(x=>Number.isFinite(x)&&x>=0&&x<=100)&&Math.abs(s.documented_weight+s.estimated_weight+s.unknown_weight-100)<.02?s:null;
+}
 function snapshotContext(c){
   if(!c||![c.modeled_weight,c.range_low,c.range_high].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=100)||c.range_low>c.range_high)return null;
   return {modeled_weight:c.modeled_weight,range_low:c.range_low,range_high:c.range_high,model_version:typeof c.model_version==="string"&&/^[0-9.]{1,15}(?:-preview)?$/.test(c.model_version)?c.model_version:null};
 }
 function makeFeedback(p,reasons,note,scan,at=new Date().toISOString()){
   const later=kitchenLater(p,scan);
+  const current=currentScreen(p),prior=p.current_screen_snapshot;
+  const currentSnapshot=current?{score:current.score,modeled_weight:current.modeled_weight,as_of:current.as_of,model_version:"2.0-current-preview"}:prior&&[prior.score,prior.modeled_weight].every(n=>Number.isFinite(n)&&n>=0&&n<=100)&&/^\d{4}-\d{2}-\d{2}$/.test(prior.as_of)&&prior.model_version==="2.0-current-preview"?{score:prior.score,modeled_weight:prior.modeled_weight,as_of:prior.as_of,model_version:prior.model_version}:null;
   return {id:p.id,rejected_at:at,scan_as_of:scan??null,reasons:[...new Set(reasons)].filter(r=>REASON_KEYS.includes(r)),note:String(note||"").trim().slice(0,1000),
-    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),association_review:p.association_review??null,purchase_terms:snapshotTerms(p.purchase_terms),kitchen_review:snapshotKitchen(p.kitchen_review),...(later?{kitchen_later_review:later}:{}),shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
+    property:{id:p.id,address:p.address,town:p.town,state:p.state,price:p.price,type:p.type,beds:p.beds,baths:p.baths,sqft:p.sqft,hoa:p.hoa,condition:p.condition,condition_key:p.condition_key,status:p.status,score:p.score,score_context:snapshotContext(p.score_context),...(currentSnapshot?{current_screen_snapshot:currentSnapshot}:{}),association_review:p.association_review??null,purchase_terms:snapshotTerms(p.purchase_terms),kitchen_review:snapshotKitchen(p.kitchen_review),...(later?{kitchen_later_review:later}:{}),shortlist:p.shortlist,observed:p.observed,url:p.url,link_kind:p.link_kind}};
 }
 function parseFeedback(raw){
   try{
@@ -488,10 +494,23 @@ function card(p){
  if(sc.adjusted){school.append(node("p","",sc.adjusted.year+" adjusted cohort: "+sc.adjusted.rate+"% · cohort "+sc.adjusted.cohort));const a=node("a","kitchen-source","Official adjusted data ↗");a.href=sc.adjusted.source;a.target="_blank";a.rel="noopener noreferrer";school.append(a);}
  if(sc.prior_rates?.length)school.append(node("p","seen","Prior secondary reports: "+sc.prior_rates.map(x=>x.year+" "+x.rate+"%").join(" · ")));
  if(sc.alternate_report){const a=node("a","kitchen-source","District plan reports "+sc.alternate_report.rate+"% ↗");a.href=sc.alternate_report.source;a.target="_blank";a.rel="noopener noreferrer";school.append(node("p","association-warning","Separate district report differs. Reconcile definition before using either figure."),a);}
- school.append(node("p","seen",secondary?"Secondary summary; not cross-state comparable and earns no score points. Verify district and assignment.":"Standard rate is a provisional preference proxy; adjusted rate is descriptive. Verify assignment. Neither predicts appreciation."));const link=node("a","kitchen-source",secondary?"Secondary district summary ↗":"Official district report ↗");link.href=sc.source;link.target="_blank";link.rel="noopener noreferrer";school.append(link);c.append(school);}
+ school.append(node("p","seen",secondary?"Secondary summary; not cross-state comparable; no historical score points. Verify district and assignment.":"Standard rate is a provisional preference proxy; adjusted rate is descriptive. Verify assignment. Neither predicts appreciation."));const link=node("a","kitchen-source",secondary?"Secondary district summary ↗":"Official district report ↗");link.href=sc.source;link.target="_blank";link.rel="noopener noreferrer";school.append(link);c.append(school);}
 
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
- if(typeof p.score==="number"&&Number.isFinite(p.score)){
+ const current=currentScreen(p);
+ if(current){
+   const score=node("div","score",current.score.toFixed(1)+"/100 ");score.append(node("small","","Current provisional screening score"));c.append(score);
+   const details=node("details","score-evidence");
+   details.append(node("summary","",current.modeled_weight.toFixed(1)+"% of rubric modeled · "+current.unknown_weight.toFixed(1)+"% unknown"));
+   details.append(node("p","","Current as of "+fmtDate(current.as_of)+" · "+current.documented_weight.toFixed(1)+"% source-documented inputs, "+current.estimated_weight.toFixed(1)+"% estimated preferences/proxies. Unverified criteria are not coverage."));
+   details.append(node("p","","Conditional range: "+current.range_low.toFixed(1)+"–"+current.range_high.toFixed(1)+"/100. Midpoint for sorting, not an appraisal, inspection, or purchase recommendation. Existing holds and shortlist criteria are unchanged."));
+   const names={town:"Town & commute",value:"Relative value",condition:"Condition",cost:"Carrying cost",lifestyle:"Lifestyle"};
+   for(const [key,label] of Object.entries(names)){const g=current.groups?.[key];if(g&&Number.isFinite(g.modeled)&&Number.isFinite(g.total))details.append(node("p","seen",label+": "+g.modeled.toFixed(1)+" / "+g.total+" rubric points modeled"));}
+   if(Array.isArray(current.factors))for(const f of current.factors)if(typeof f.id==="string"&&typeof f.basis==="string"&&Number.isFinite(f.weight))details.append(node("p","seen",f.id.replaceAll("_"," ")+": "+f.weight.toFixed(1)+" modeled · "+f.basis));
+   if(Number.isFinite(current.historical_score))details.append(node("p","seen","Historical score: "+current.historical_score.toFixed(1)+"/100 · "+current.historical_weight+"% modeled · "+fmtDate(current.inventory_as_of)+"."));
+   c.append(details);
+ }
+ else if(typeof p.score==="number"&&Number.isFinite(p.score)){
    const score=node("div","score",p.score.toFixed(1)+"/100 ");score.append(node("small","","Provisional screening score"));c.append(score);
    const ctx=p.score_context;
    if(ctx&&[ctx.modeled_weight,ctx.range_low,ctx.range_high].every(Number.isFinite)){
@@ -521,7 +540,7 @@ function card(p){
  if(rejected){
    const detail=node("div","feedback-detail");detail.append(node("strong","","Your feedback"),node("p","",rejected.reasons.map(r=>REASONS[r]).filter(Boolean).join(" · ")||"No reason specified"));
    if(rejected.note)detail.append(node("p","note",rejected.note));
-   detail.append(node("p","seen","Score when flagged: "+(rejected.property.score==null?"Not assigned":rejected.property.score.toFixed(1)+"/100")+" · Scan: "+fmtDate(rejected.scan_as_of)));
+   detail.append(node("p","seen","Score when flagged: "+((rejected.property.current_screen_snapshot?.score??rejected.property.score)==null?"Not assigned":(rejected.property.current_screen_snapshot?.score??rejected.property.score).toFixed(1)+"/100")+" · Scan: "+fmtDate(rejected.scan_as_of)));
    c.append(detail);
  }
  const a=node("a","open",p.link_kind==="Matched listing"?"View listing & photos ↗":"Find listing & photos ↗");a.href=p.url;a.target="_blank";a.rel="noopener noreferrer";c.append(a);
@@ -532,6 +551,11 @@ function card(p){
  }
  c.append(node("p","seen","Last seen "+fmtDate(p.observed)+" · "+p.link_kind));return c;
 }
+function renderCurrentCoverage(h){
+ const box=el("current-scoring-coverage");if(!box||h?.schema!=="current-screen-v1"||!Number.isFinite(h.active_mean))return;
+ box.hidden=false;const n=h.ordinary_active_candidates;
+ box.textContent="Current scoring coverage: "+h.active_mean.toFixed(1)+"% across "+n+" ordinary active listings · "+h.scored+" scored · "+(h.documented_weight_sum/n).toFixed(1)+"% source-documented + "+(h.estimated_weight_sum/n).toFixed(1)+"% estimated · "+(100-h.active_mean).toFixed(1)+"% unknown. Historical coverage: "+(h.historical_mean??"Unknown")+"%. Target: 80%. Updated "+fmtDate(h.as_of)+".";
+}
 function render(){
  const active=rows.filter(p=>!feedback.has(p.id));
  const watch=watchRows.filter(p=>!feedback.has(p.id));
@@ -541,8 +565,8 @@ function render(){
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value,kf=el("kitchen-filter").value;
  let pool=view==="rejected"?[...feedback.values()].map(f=>[...rows,...watchRows].find(p=>p.id===f.id)||{...f.property,historical:true}):view==="negotiation"?negotiations:view==="saved"?[...active,...watch]:active;
  const items=pool.filter(p=>(view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type||(type==="Townhouse"&&p.classification_review?.architectural_form==="townhouse"))&&kitchenFilter(p,kf,currentVote(p,kitchenVotes),scan)&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
- const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(b.score??b.review_score??-1)-(a.score??a.review_score??-1)||a.price-b.price;
- items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes),scan)-kitchenPriority(b,currentVote(b,kitchenVotes),scan)||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||((b.score_context??b.review_context)?.modeled_weight??0)-((a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
+ const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.score??b.score??b.review_score??-1)-(currentScreen(a)?.score??a.score??a.review_score??-1)||a.price-b.price;
+ items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes),scan)-kitchenPriority(b,currentVote(b,kitchenVotes),scan)||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.modeled_weight??(b.score_context??b.review_context)?.modeled_weight??0)-(currentScreen(a)?.modeled_weight??(a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
  el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>kitchenDisplay(p,scan)).length+" with kitchen evidence · "+items.filter(p=>p.visual_review?.visual_coverage>0).length+" interior visual audits · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
 
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
@@ -637,6 +661,6 @@ function renderInventoryHealth(h){
  add("Independent market-wide recall remains unknown. No added paid calls for this audit.");
  box.hidden=false;
 }
-fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{renderInventoryHealth(d.inventory_health);renderEvidenceCoverage(d.evidence_coverage);rows=d.properties;watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
+fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{renderInventoryHealth(d.inventory_health);renderEvidenceCoverage(d.evidence_coverage);renderCurrentCoverage(d.current_screening_coverage);rows=d.properties;watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
 }
 
