@@ -153,19 +153,54 @@ function personalPhotos(p,pack,today=new Date().toISOString().slice(0,10)){
  if(!r)return [];
  return r.photos.filter(v=>{const age=(Date.parse(today+"T00:00:00Z")-Date.parse(v.observed_on+"T00:00:00Z"))/86400000;return age>=0&&age<=30;});
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos};
+const PHOTO_UNLOCK_KEY="groton-radar-photo-unlock-v1";
+const PHOTO_CIPHER_SCHEMA="groton-radar-personal-photos-encrypted-v1";
+function decodePhoto64(s){
+ if(typeof s!=="string"||!/^[A-Za-z0-9_-]+$/.test(s))throw Error("Invalid encoding");
+ return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+}
+function validPhotoKey(k){return typeof k==="string"&&/^[A-Za-z0-9_-]{43}$/.test(k);}
+async function decryptPersonalPack(envelope,key,subtle=globalThis.crypto?.subtle){
+ if(!validPhotoKey(key)||!subtle||envelope?.schema!==PHOTO_CIPHER_SCHEMA||typeof envelope.ciphertext!=="string"||envelope.ciphertext.length>2000000)throw Error("Invalid photo bundle");
+ const iv=decodePhoto64(envelope.iv),raw=decodePhoto64(key);
+ if(iv.length!==12||raw.length!==32)throw Error("Invalid photo encryption");
+ const aes=await subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
+ const data=await subtle.decrypt({name:"AES-GCM",iv,additionalData:new TextEncoder().encode(PHOTO_CIPHER_SCHEMA)},aes,decodePhoto64(envelope.ciphertext));
+ const pack=personalPack(new TextDecoder().decode(data));
+ if(!pack)throw Error("Invalid decrypted photo pack");
+ return pack;
+}
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const fmtDate=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"unknown";
-let rows=[],view="shortlist",saved=new Set(),feedback=new Map(),kitchenVotes=new Map(),scan=null,editing=null,photoPack=null;
+let rows=[],view="shortlist",saved=new Set(),feedback=new Map(),kitchenVotes=new Map(),scan=null,editing=null,photoPack=null,photoUnlock=null,photoRefreshStatus="",photoRequest=0;
 try{saved=parseSaved(localStorage.getItem("groton-radar-saved"));}catch{}
 try{feedback=parseFeedback(localStorage.getItem(FEEDBACK_KEY));}catch{}
 try{kitchenVotes=parseKitchenVotes(localStorage.getItem(KITCHEN_VOTES_KEY));}catch{}
 try{photoPack=personalPack(localStorage.getItem(PERSONAL_PHOTO_KEY));}catch{}
+try{const stored=localStorage.getItem(PHOTO_UNLOCK_KEY);if(validPhotoKey(stored))photoUnlock=stored;}catch{}
 function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function persist(key,value){
   try{localStorage.setItem(key,value);return true;}catch{el("storagewarning").hidden=false;return false;}
+}
+async function refreshPersonalPhotos(key){
+ const req=++photoRequest;
+ photoRefreshStatus="Refreshing personal photos…";render();
+ try{
+   const r=await fetch("personal-photos.enc.json",{cache:"no-store",credentials:"omit"});
+   if(!r.ok)throw Error("Photo file unavailable");
+   const pack=await decryptPersonalPack(await r.json(),key);
+   if(req!==photoRequest)return;
+   photoPack=pack;photoUnlock=key;
+   const saved=persist(PHOTO_UNLOCK_KEY,key);persist(PERSONAL_PHOTO_KEY,JSON.stringify(pack));
+   photoRefreshStatus=saved?"Photos refresh automatically":"Photos loaded for this session";
+   render();
+ }catch{
+   if(req!==photoRequest)return;
+   photoRefreshStatus=photoPack?"Refresh unavailable; showing saved photo references":"Photo unlock or refresh failed";render();
+ }
 }
 function saveItem(id){if(saved.has(id))saved.delete(id);else saved.add(id);persist("groton-radar-saved",JSON.stringify([...saved]));render();}
 function storeFeedback(){persist(FEEDBACK_KEY,JSON.stringify([...feedback.values()]));}
@@ -287,8 +322,9 @@ function render(){
  const byScore=(a,b)=>(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price;
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):byScore(a,b));
  el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence";
- el("personal-photo-status").textContent=photoPack?rows.filter(p=>personalPhotos(p,photoPack).length).length+" listings with personal photo references on this device":"No personal photo pack loaded";
- el("clear-personal-photos").hidden=!photoPack;
+ el("personal-photo-status").textContent=(photoPack?rows.filter(p=>personalPhotos(p,photoPack).length).length+" listings with personal photos":"Personal photos locked")+(photoRefreshStatus?" · "+photoRefreshStatus:"");
+ el("clear-personal-photos").hidden=!photoPack&&!photoUnlock;
+ el("personal-photo-unlock-form").hidden=Boolean(photoUnlock);
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
  el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
@@ -314,7 +350,11 @@ el("personal-photo-file").addEventListener("change",async()=>{
  }catch{el("notice").textContent="Could not import photo pack. Choose the personal photos JSON file.";}
  input.value="";
 });
-el("clear-personal-photos").addEventListener("click",()=>{photoPack=null;persist(PERSONAL_PHOTO_KEY,"null");render();el("notice").textContent="Personal photo references removed from this device.";});
+el("personal-photo-unlock-form").addEventListener("submit",event=>{
+ event.preventDefault();const key=el("photo-unlock").value.trim();el("photo-unlock").value="";
+ if(validPhotoKey(key))refreshPersonalPhotos(key);else{photoRefreshStatus="Invalid unlock code";render();}
+});
+el("clear-personal-photos").addEventListener("click",()=>{photoRequest++;photoUnlock=null;photoPack=null;photoRefreshStatus="";persist(PHOTO_UNLOCK_KEY,"");persist(PERSONAL_PHOTO_KEY,"null");render();el("notice").textContent="Personal photos locked on this device.";});
 el("feedback-form").addEventListener("submit",event=>{
  event.preventDefault();if(!editing)return;
  const values=[...el("feedback-reasons").querySelectorAll("input:checked")].map(c=>c.value);
@@ -335,6 +375,15 @@ el("copy-feedback").addEventListener("click",async()=>{
 });
 document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("click",()=>{view=btn.dataset.view;document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));el("feedback-export").hidden=true;render();}));
 ["search","type","sort","kitchen-filter"].forEach(id=>el(id).addEventListener(id==="search"?"input":"change",render));
+try{
+ const fragment=typeof location!=="undefined"?location.hash:"";
+ if(fragment.startsWith("#photos=")){
+   const key=fragment.slice(8);
+   if(validPhotoKey(key))photoUnlock=key;
+   history.replaceState(null,"",location.pathname+location.search);
+ }
+}catch{}
+if(photoUnlock)refreshPersonalPhotos(photoUnlock);
 fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{rows=d.properties;scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
 }
 
