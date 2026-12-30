@@ -219,6 +219,10 @@ function card(p){
      const evidence=node("details","score-evidence");
      evidence.append(node("summary","",ctx.modeled_weight.toFixed(1).replace(/\.0$/,"")+"% of rubric modeled"));
      evidence.append(node("p","","Conditional score range: "+ctx.range_low.toFixed(1)+"–"+ctx.range_high.toFixed(1)+"/100. Remaining criteria have not been modeled. The score is a midpoint for sorting, not a validated valuation or statistical confidence interval."));
+     if(ctx.model_version==="1.5-preview") evidence.append(node("p","","Kitchen layout: "+(Number.isFinite(ctx.kitchen_points)?ctx.kitchen_points.toFixed(2)+" / 5 points":"not scored — insufficient size/layout evidence")+". Listing proxy; confirm usable space and clearances in person."));
+     const h=ctx.town_history, cc=ctx.closed_comps;
+     if(h&&Number.isFinite(h.cagr_5y)) evidence.append(node("p","","Town / property type: "+h.cagr_5y.toFixed(2)+"% annualized over 5 years (Zillow ZHVI, "+fmtDate(h.as_of)+"). Historical only; no forecast points awarded."));
+     if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Verified listing-reported closed sales: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
      c.append(evidence);
    }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
  }
@@ -283,3 +287,4 @@ document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("clic
 ["search","type","sort","kitchen-filter"].forEach(id=>el(id).addEventListener(id==="search"?"input":"change",render));
 fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{rows=d.properties;scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
 }
+
