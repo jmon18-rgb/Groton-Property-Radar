@@ -122,15 +122,47 @@ function listingPhotos(p, today=new Date().toISOString().slice(0,10)){
  if(p.link_kind!=="Matched listing"||!Array.isArray(p.photo_urls))return [];
  return [...new Set(p.photo_urls.filter(s=>typeof s==="string"&&s.length<=1000&&/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_./~-]+\.(?:jpg|jpeg|png|webp)$/i.test(s)&&!s.split("/").includes("..")))].slice(0,5);
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport};
+// Personal photo packs contain source references only; never upload them to a server.
+const PERSONAL_PHOTO_KEY="groton-radar-personal-photos-v1";
+const PERSONAL_HOSTS=new Set(["photos.zillowstatic.com","dvvjkgh94f2v6.cloudfront.net","ssl.cdn-redfin.com","zimg.paragon.ice.com","dlajgvw9htjpb.cloudfront.net","ap.rdcpix.com","m1.cbhomes.com","d1u39ah4l74ffy.cloudfront.net","cdn.listingphotos.sierrastatic.com","m.cbhomes.com"]);
+function personalPhotoUrl(s){
+ if(typeof s!=="string"||s.length>1000)return null;
+ const m=/^https:\/\/([a-z0-9.-]+)(\/[A-Za-z0-9_./~-]+\.(?:jpeg|jpg|png|webp))(?:\?t=(\d{1,12}))?$/i.exec(s);
+ return m&&PERSONAL_HOSTS.has(m[1])&&!m[2].split("/").includes("..")&&(!m[3]||m[1]==="d1u39ah4l74ffy.cloudfront.net")?s:null;
+}
+function personalPack(raw){
+ try{
+ const d=typeof raw==="string"?JSON.parse(raw):raw;
+ if(!d||d.schema!==PERSONAL_PHOTO_KEY||!Array.isArray(d.entries)||d.entries.length>500||!/^\d{4}-\d{2}-\d{2}$/.test(d.as_of))return null;
+ const entries=new Map();
+ for(const r of d.entries){
+   if(!r||!/^[a-f0-9]{16}$/.test(r.id)||typeof r.listing_url!=="string"||!/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_./~-]+$/i.test(r.listing_url)||!Array.isArray(r.photos))continue;
+   const photos=[],seen=new Set();
+   for(const v of r.photos.slice(0,12)){
+     if(!v||!personalPhotoUrl(v.url)||seen.has(v.url)||typeof v.source!=="string"||!/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_./~-]+$/i.test(v.source)||typeof v.observed_on!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v.observed_on)||!["Kitchen (image visually checked)","Kitchen presentation — verify staging","Staged / furnished presentation","Exterior / development","Listing photo — room unclassified"].includes(v.label))continue;
+     seen.add(v.url);photos.push({url:v.url,source:v.source,label:v.label,observed_on:v.observed_on});
+   }
+   if(photos.length)entries.set(r.id,{id:r.id,listing_url:r.listing_url,photos});
+ }
+ return {schema:PERSONAL_PHOTO_KEY,as_of:d.as_of,entries:[...entries.values()]};
+ }catch{return null;}
+}
+function personalPhotos(p,pack,today=new Date().toISOString().slice(0,10)){
+ if(!pack||p.link_kind!=="Matched listing"||p.status!=="Reported active"&&p.status!=="Exceptional only"&&p.status!=="On hold"&&p.status!=="Verify listing details"&&p.status!=="Verify availability")return [];
+ const r=pack.entries.find(x=>x.id===p.id&&x.listing_url===p.url);
+ if(!r)return [];
+ return r.photos.filter(v=>{const age=(Date.parse(today+"T00:00:00Z")-Date.parse(v.observed_on+"T00:00:00Z"))/86400000;return age>=0&&age<=30;});
+}
+if(typeof module!=="undefined"&&module.exports)module.exports={makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const fmtDate=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"unknown";
-let rows=[],view="shortlist",saved=new Set(),feedback=new Map(),kitchenVotes=new Map(),scan=null,editing=null;
+let rows=[],view="shortlist",saved=new Set(),feedback=new Map(),kitchenVotes=new Map(),scan=null,editing=null,photoPack=null;
 try{saved=parseSaved(localStorage.getItem("groton-radar-saved"));}catch{}
 try{feedback=parseFeedback(localStorage.getItem(FEEDBACK_KEY));}catch{}
 try{kitchenVotes=parseKitchenVotes(localStorage.getItem(KITCHEN_VOTES_KEY));}catch{}
+try{photoPack=personalPack(localStorage.getItem(PERSONAL_PHOTO_KEY));}catch{}
 function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function persist(key,value){
   try{localStorage.setItem(key,value);return true;}catch{el("storagewarning").hidden=false;return false;}
@@ -151,14 +183,17 @@ function openFeedback(p){
 }
 function restoreItem(id){feedback.delete(id);storeFeedback();render();el("notice").textContent="Listing restored."; }
 function gallery(p){
- const urls=listingPhotos(p);
+ const local=personalPhotos(p,photoPack);
+ const urls=local.length?local.map(x=>x.url):listingPhotos(p);
  if(!urls.length)return node("p","photo-note",p.link_kind==="Matched listing"?"Photos on original listing":"No matched photo source");
  const frame=node("div","property-gallery"),img=node("img","property-photo"),caption=node("div","photo-caption"),controls=node("div","photo-controls");
+ const source=node("a","kitchen-source");source.target="_blank";source.rel="noopener noreferrer";
  let index=0;
  img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";
  function show(){
    img.hidden=false;img.alt=p.address+" — listing photo "+(index+1);
-   caption.textContent="Listing photo "+(index+1)+" of "+urls.length;
+   caption.textContent=(local.length?local[index].label+" · ":"Listing photo ")+(index+1)+" of "+urls.length;
+   if(local.length){source.href=local[index].source;source.textContent="Photo source ↗";}
    img.src=urls[index];
  }
  img.addEventListener("error",()=>{img.hidden=true;caption.textContent="Photo unavailable — open original listing";});
@@ -168,7 +203,7 @@ function gallery(p){
    prev.setAttribute("aria-label","Previous photo of "+p.address);next.setAttribute("aria-label","Next photo of "+p.address);
    controls.append(prev,caption,next);
  }else controls.append(caption);
- frame.append(img,controls);show();return frame;
+ frame.append(img,controls);if(local.length)frame.append(source);show();return frame;
 }
 function sourceGalleryCard(p){
  const g=sourceGallery(p);
@@ -251,7 +286,9 @@ function render(){
  const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&kitchenFilter(p,kf,currentVote(p,kitchenVotes))&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  const byScore=(a,b)=>(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price;
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):byScore(a,b));
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence";
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence";
+ el("personal-photo-status").textContent=photoPack?rows.filter(p=>personalPhotos(p,photoPack).length).length+" listings with personal photo references on this device":"No personal photo pack loaded";
+ el("clear-personal-photos").hidden=!photoPack;
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
  el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
@@ -265,6 +302,19 @@ function render(){
  if(!items.length)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":view==="rejected"?"No hidden properties match these filters.":"No properties match these filters."));
  else for(const p of items)list.append(card(p));
 }
+el("personal-photo-file").addEventListener("change",async()=>{
+ const input=el("personal-photo-file"),file=input.files?.[0];
+ if(!file)return;
+ try{
+   if(file.size>1000000)throw Error("File too large");
+   const pack=personalPack(await file.text());
+   if(!pack||!pack.entries.length)throw Error("Not a valid photo pack");
+   photoPack=pack;const saved=persist(PERSONAL_PHOTO_KEY,JSON.stringify(pack));render();
+   el("notice").textContent=saved?"Personal photos loaded on this device.":"Photo pack loaded for this session only.";
+ }catch{el("notice").textContent="Could not import photo pack. Choose the personal photos JSON file.";}
+ input.value="";
+});
+el("clear-personal-photos").addEventListener("click",()=>{photoPack=null;persist(PERSONAL_PHOTO_KEY,"null");render();el("notice").textContent="Personal photo references removed from this device.";});
 el("feedback-form").addEventListener("submit",event=>{
  event.preventDefault();if(!editing)return;
  const values=[...el("feedback-reasons").querySelectorAll("input:checked")].map(c=>c.value);
