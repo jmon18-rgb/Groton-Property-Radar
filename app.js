@@ -383,10 +383,11 @@ function card(p){
    box.append(node("p","seen","Historical assessor record; verify current tax bill, area and unit with the town. No appraisal or inspection."));
    const link=node("a","kitchen-source","MassGIS assessor data ↗");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);
  }
- const own=p.ownership_evidence;
- if(own){
+ for(const own of [p.ownership_evidence,p.ownership_later_evidence].filter(Boolean)){
    const box=node("details","score-evidence"),fee=own.listing_fee_monthly;
-   box.append(node("summary","",["conflicting","stale_conflict"].includes(own.fee_state)?"HOA fee discrepancy — verify":"Dated listing ownership claims"));
+   box.append(node("summary","",own.after_snapshot?"Later ownership claims — not in snapshot":["conflicting","stale_conflict"].includes(own.fee_state)?"HOA fee discrepancy — verify":"Dated listing ownership claims"));
+   if(own.after_snapshot)box.append(node("p","seen","Observed after the inventory date; not used to fill historical costs or confirm actual dues. A discrepancy can withhold decisions."));
+   if(own.fee_state==="source_only")box.append(node("p","seen","Source-only fee claim; provider amount is unverified. Not used to infer actual dues or shared maintenance obligations."));
    if(Number.isFinite(fee))box.append(node("p","", "Monthly fee stated by source: $"+fee.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2})));
    else if(Number.isFinite(own.listing_fee_display))box.append(node("p","seen","Fee field: "+cash(own.listing_fee_display)+"; billing frequency not established."));
    if(own.fee_state==="stale_conflict")box.append(node("p","seen","Prior discrepancy remains unresolved; listing data is stale."));
