@@ -344,9 +344,11 @@ function card(p){
    const source=node("a","kitchen-source",nc.source_kind==="address_search"?"Find listing to verify ↗":"Listing history source ↗");source.href=nc.source;source.target="_blank";source.rel="noopener noreferrer";block.append(source);c.append(block);
  }
 
+ const lf=p.listing_features;
+ if(lf){const box=node("div","kitchen-card"),kind={assigned:"assigned",common:"common/shared",deeded:"deeded",open:"open",off_street:"off-street"},pets={allowed:"Pets reportedly allowed",restricted:"Pets subject to restrictions",prohibited:"No pets reported"};box.append(node("strong","","Parking and pet policy"));if(Number.isInteger(lf.parking_spaces))box.append(node("p","",lf.parking_spaces+" "+(kind[lf.parking_type]||"reported")+" parking space"+(lf.parking_spaces===1?"":"s")));if(pets[lf.pet_policy])box.append(node("p",lf.pet_policy==="prohibited"?"association-warning":"",pets[lf.pet_policy]));else box.append(node("p","seen","Pet policy unknown"));box.append(node("p","seen","Listing claims; verify actual parking rights and current association rules."));const link=node("a","kitchen-source","Listing facts source");link.href=lf.source;link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);}
  const hc=p.heating_context, sc=p.school_context;
  if(hc){
-   const names={natural_gas:"Natural gas",electric_baseboard:"Electric baseboard — higher-cost caution",electric_unspecified:"Electric — system unverified",oil_pellet:"Oil / pellet",oil_electric_baseboard:"Oil + electric baseboard",forced_air_fuel_unknown:"Forced air — fuel unknown",heat_pump:"Heat pump — check efficiency"};
+   const names={natural_gas:"Natural gas",electric_baseboard:"Electric baseboard — higher-cost caution",electric_unspecified:"Electric — system unverified",oil_pellet:"Oil / pellet",oil_electric_baseboard:"Oil + electric baseboard",forced_air_fuel_unknown:"Forced air — fuel unknown",heat_pump:"Heat pump — check efficiency",baseboard_fuel_unknown:"Baseboard — fuel unverified",gas_heat_pump:"Natural gas / heat pump — verify operating mode"};
    const heat=node("div","kitchen-card");
    heat.append(node("strong","",names[hc.heat]||"Heating unverified"));
    heat.append(node("p","seen",hc.heat_included===true?"Heat reported included in HOA":hc.heat_included===false?"Heat not listed among HOA inclusions":"Heat billing unverified"));
