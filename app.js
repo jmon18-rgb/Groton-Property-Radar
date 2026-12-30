@@ -297,7 +297,8 @@ function visualReviewCard(p){
  box.append(node("p","seen",v.photos_viewed+" actual photos viewed · "+v.visual_coverage+"% of interior appearance rubric observed"));
  for(const r of v.rooms||[])box.append(node("p","",names[r.room]+": "+appearance[r.appearance]+(r.staging==="unknown"?" · staging unverified":"")));
  if(v.exterior_viewed)box.append(node("p","seen",v.exterior_viewed+" exterior photo"+(v.exterior_viewed===1?"":"s")+" — no interior credit"));
- if(v.caption_conflict)box.append(node("p","association-warning","Gallery captions describe worn and updated-looking presentations. Actual unit and staging need verification."));
+ if(v.mixed_presentation){box.append(node("p","seen","Only identified current-state / before photos count. "+(v.excluded_staged||0)+" altered / after frames and "+(v.excluded_unclassified||0)+" unclassified viewed photos excluded."));if(v.caption_only)box.append(node("p","seen","Some source captions were available, but captions alone do not establish condition."));if(v.visual_coverage===0)box.append(node("p","association-warning","Current-state image evidence not verified; no visual score."));}
+ else if(v.caption_conflict)box.append(node("p","association-warning","Gallery captions describe worn and updated-looking presentations. Actual unit and staging need verification."));
  else if(v.caption_only)box.append(node("p","seen","Source captions only; image pixels not accessible."));
  if(v.visible_concerns?.length)box.append(node("p","association-warning","Visible concern: "+v.visible_concerns.map(s=>s.replaceAll("_"," ")).join(", ")));
  if(v.appearance_range)box.append(node("p","seen","Conditional appearance range "+v.appearance_range.join("–")+"/100; not a condition or purchase score."));
@@ -308,7 +309,9 @@ function card(p){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
  if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
- c.append(gallery(p),top);
+ c.append(gallery(p));
+ if(p.visual_review?.mixed_presentation)c.append(node("p","association-warning","Before/after or virtual staging"+(p.visual_review.presentation_basis==="owner_reported"?" reported":" flagged")+" — judge the actual before photos, not the rendered after photos."));
+ c.append(top);
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);
  
