@@ -42,7 +42,7 @@ function kitchenFilter(p,f,verdict=null){
  return !f||(f==="unknown"?!status||status==="layout_review":status===f);
 }
 function kitchenSource(url){
- return typeof url==="string"&&/^https:\/\/(?:www\.beaconandbondgroup\.com|www\.portsiderealestategroup\.com|www\.verani\.com|www\.coldwellbankerhomes\.com|careyandgiampa\.com|www\.zillow\.com|www\.highrises\.com|laerrealty\.rewsllc\.com|www\.proctorandgreene\.com)\/[a-zA-Z0-9_./~-]+$/.test(url)?url:null;
+ return typeof url==="string"&&/^https:\/\/(?:www\.beaconandbondgroup\.com|www\.portsiderealestategroup\.com|www\.verani\.com|www\.coldwellbankerhomes\.com|careyandgiampa\.com|www\.zillow\.com|www\.highrises\.com|www\.redfin\.com|laerrealty\.rewsllc\.com|www\.proctorandgreene\.com)\/[a-zA-Z0-9_./~-]+$/.test(url)?url:null;
 }
 
 // Source-hosted galleries are links, not permission to embed or download images.
@@ -315,7 +315,8 @@ function card(p){
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);
  
- const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment. No additional scoring points."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);c.append(audit);}
+ const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);c.append(audit);}
+ const cp=p.condition_proxy;if(cp){const cpd=node("details","score-evidence");cpd.append(node("summary","",cp.weight+" additional condition rubric points modeled"));for(const f of cp.factors)cpd.append(node("p","",f.component.replaceAll("_"," ")+": "+f.points+" / "+f.weight+" points ("+f.code.replaceAll("_"," ")+")"));cpd.append(node("p","seen","Listing-reported scope only; not actual system function or inspection. No shortlist promotion."));c.append(cpd);}
  const cr=p.comp_review;
  if(cr&&Number.isFinite(cr.count)&&cr.count>0){
    const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+" matched closed sale"+(cr.count===1?"":"s")+" · "+cr.same_street+" same street"));
@@ -367,7 +368,7 @@ function card(p){
      const evidence=node("details","score-evidence");
      evidence.append(node("summary","",ctx.modeled_weight.toFixed(1).replace(/\.0$/,"")+"% of rubric modeled"));
      evidence.append(node("p","","Conditional score range: "+ctx.range_low.toFixed(1)+"–"+ctx.range_high.toFixed(1)+"/100. Remaining criteria have not been modeled. The score is a midpoint for sorting, not a validated valuation or statistical confidence interval."));
-     if(["1.5-preview","1.6-preview","1.7-preview"].includes(ctx.model_version)) evidence.append(node("p","","Kitchen layout: "+(Number.isFinite(ctx.kitchen_points)?ctx.kitchen_points.toFixed(2)+" / 5 points":"not scored — insufficient size/layout evidence")+". Listing proxy; confirm usable space and clearances in person."));
+     if(["1.5-preview","1.6-preview","1.7-preview","1.8-preview"].includes(ctx.model_version)) evidence.append(node("p","","Kitchen layout: "+(Number.isFinite(ctx.kitchen_points)?ctx.kitchen_points.toFixed(2)+" / 5 points":"not scored — insufficient size/layout evidence")+". Listing proxy; confirm usable space and clearances in person."));
      if(Number.isFinite(ctx.heating_points))evidence.append(node("p","","Heating preference: "+ctx.heating_points+" / 3 points (provisional; not actual energy costs)."));
      const h=ctx.town_history, cc=ctx.closed_comps;
      if(h&&Number.isFinite(h.cagr_5y)) evidence.append(node("p","","Town / property type: "+h.cagr_5y.toFixed(2)+"% annualized over 5 years (Zillow ZHVI, "+fmtDate(h.as_of)+"). Historical only; no forecast points awarded."));
