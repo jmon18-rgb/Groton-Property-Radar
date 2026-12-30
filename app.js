@@ -394,7 +394,8 @@ function card(p){
    if(own.fee_state==="prior_source_differs")box.append(node("p","association-warning","Earlier source shows "+cash(own.alternate_fee_claim)+"; current source agrees with provider, but confirm whether dues changed."));
    if(own.fee_state==="corroborated")box.append(node("p","seen","Source explicitly states monthly frequency and agrees with provider (allowing sub-dollar display rounding)."));
    if(own.alternate_fee_source_date)box.append(node("p","association-warning","Earlier dated listing ("+fmtDate(own.alternate_fee_source_date)+") showed "+cash(own.alternate_fee_claim)+"; newer dated claim agrees with current provider. Verify actual dues."));
-   if(Number.isFinite(own.annual_tax))box.append(node("p","", "Listing tax ("+own.tax_year+"): "+cash(own.annual_tax)+"/yr"+(own.tax_state==="conflicting"?" — differs from saved claim":"")));
+   if(own.tax_state==="anomaly")box.append(node("p","association-warning","Implausible annual tax source claim ("+own.anomalous_tax_year+"): "+cash(own.anomalous_tax_claim)+". Not used for costs. Verify actual bill."));
+   if(Number.isFinite(own.annual_tax))box.append(node("p","", "Listing tax ("+own.tax_year+"): "+cash(own.annual_tax)+"/yr"+(own.tax_state==="conflicting"?" — differs from saved claim":own.tax_state==="historical"?" — historical, not current":"")));
    if(own.heat)box.append(node("p","", "Heating claim: "+own.heat.replaceAll("_"," ")));
    if(own.heat_included===true)box.append(node("p","","Heat explicitly listed as included."));
    if(own.listed_utilities?.length)box.append(node("p","seen","Listed fee utilities: "+own.listed_utilities.join(", ")+". Other inclusions unknown."));
