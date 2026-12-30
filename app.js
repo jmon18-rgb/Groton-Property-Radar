@@ -304,7 +304,14 @@ function card(p){
      c.append(evidence);
    }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
  }
- else c.append(node("div","seen","Score withheld · more evidence needed"));
+ else if(Number.isFinite(p.review_score)&&p.review_context){
+   const score=node("div","score",p.review_score.toFixed(1)+"/100 ");score.append(node("small","","Review priority · not shortlisted"));c.append(score);
+   const rc=p.review_context;
+   const evidence=node("details","score-evidence");
+   evidence.append(node("summary","",rc.modeled_weight+"% of rubric modeled"));
+   evidence.append(node("p","","Conditional range: "+rc.range_low+"–"+rc.range_high+"/100. Condition and other essential factors may be unknown. This is a triage midpoint, not a deal score or a recommendation."));
+   c.append(evidence);
+ }else c.append(node("div","seen","Score withheld · more evidence needed"));
  if(hasPurchaseTerms(p))c.append(node("p","association-warning",snapshotTerms(p.purchase_terms).map(t=>t.label).join(" · ")+" — listing-reported; confirm before pursuing."));
  if(p.association_review)c.append(node("p","association-warning",p.association_review+" — ask for documents."));
  if(rejected){
@@ -327,9 +334,9 @@ function render(){
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value,kf=el("kitchen-filter").value;
  let pool=view==="rejected"?[...feedback.values()].map(f=>rows.find(p=>p.id===f.id)||{...f.property,historical:true}):active;
  const items=pool.filter(p=>(view==="all"||view==="rejected"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&kitchenFilter(p,kf,currentVote(p,kitchenVotes))&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
- const byScore=(a,b)=>(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price;
- items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):byScore(a,b));
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence";
+ const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(b.score??b.review_score??-1)-(a.score??a.review_score??-1)||a.price-b.price;
+ items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||((b.score_context??b.review_context)?.modeled_weight??0)-((a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
 
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
