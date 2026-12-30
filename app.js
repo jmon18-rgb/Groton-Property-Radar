@@ -316,6 +316,7 @@ function card(p){
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);
  
  const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);c.append(audit);}
+ if(p.availability_note)c.append(node("p","association-warning",p.availability_note));
  const cp=p.condition_proxy;if(cp){const cpd=node("details","score-evidence");cpd.append(node("summary","",cp.weight+" additional condition rubric points modeled"));for(const f of cp.factors)cpd.append(node("p","",f.component.replaceAll("_"," ")+": "+f.points+" / "+f.weight+" points ("+f.code.replaceAll("_"," ")+")"));cpd.append(node("p","seen","Listing-reported scope only; not actual system function or inspection. No shortlist promotion."));c.append(cpd);}
  const le=p.lifestyle_evidence;if(le){const box=node("details","score-evidence");box.append(node("summary","","Lifestyle evidence · "+le.modeled_weight+" additional rubric points modeled"));for(const [k,v] of Object.entries(le.facts))box.append(node("p","",k+": "+v.replaceAll("_"," ")));for(const f of le.factors)box.append(node("p","seen",f.name+": "+f.points+" / "+f.weight+" points"));box.append(node("p","seen","Listing claims, not verified cooking conversion, outdoor rights or theater suitability."));const l=node("a","kitchen-source","Source listing");l.href=le.source;l.target="_blank";l.rel="noopener noreferrer";box.append(l);c.append(box);}
  const cr=p.comp_review;
@@ -478,6 +479,20 @@ try{
  }
 }catch{}
 if(photoUnlock)refreshPersonalPhotos(photoUnlock);
-fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{rows=d.properties;watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
+function renderInventoryHealth(h){
+ const box=el("inventory-health"),content=el("inventory-health-content");
+ if(!box||!content||!h||!Number.isInteger(h.provider_active_in_budget))return;
+ content.replaceChildren();
+ const add=t=>content.append(node("p","seen",t));
+ add(h.provider_total_reconciled?"Provider pagination: "+h.provider_returned+" / "+h.provider_reported_total+" regional results reconciled (provider scope only).":"Provider pagination not fully reconciled.");
+ add(h.provider_fresh+" / "+h.provider_active_in_budget+" in-budget provider records dated within 7 days of the snapshot; "+h.provider_stale+" stale, "+h.provider_missing_or_conflicting_date+" missing or conflicting dates.");
+ add(h.canonical_in_budget+" distinct in-budget listings across "+h.towns_with_canonical_rows+" / "+h.towns_configured+" configured towns.");
+ add(h.recent_dated_reference?"Recent dated independent direct-listing sample: "+h.recent_exact+" / "+h.recent_dated_reference+" exact matches.":"No recent, dated, unrestricted direct-listing reference sample.");
+ if(h.index_active>0)add("Dated broker-index sample: "+h.index_exact+" / "+h.index_active+" active-looking exact matches; "+h.index_mls_only+" MLS-only identity review; "+h.index_not_found+" not found; "+h.index_nonactive_in_provider+" status conflicts. Index status is not direct verification.");
+ if(Array.isArray(h.towns)){const empty=h.towns.filter(t=>t.canonical_count===0).map(t=>t.town+", "+t.state);if(empty.length)add("No in-budget rows observed: "+empty.join(" · ")+". This does not confirm empty markets.");}
+ add("Independent market-wide recall remains unknown. No added paid calls for this audit.");
+ box.hidden=false;
+}
+fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{renderInventoryHealth(d.inventory_health);rows=d.properties;watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
 }
 
