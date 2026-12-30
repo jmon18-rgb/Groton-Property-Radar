@@ -330,9 +330,7 @@ function render(){
  const byScore=(a,b)=>(b.score??-1)-(a.score??-1)||Number(b.shortlist)-Number(a.shortlist)||a.price-b.price;
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):byScore(a,b));
  el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence";
- el("personal-photo-status").textContent=(photoPack?rows.filter(p=>personalPhotos(p,photoPack).length).length+" listings with personal photos":"Personal photos locked")+(photoRefreshStatus?" · "+photoRefreshStatus:"");
- el("clear-personal-photos").hidden=!photoPack&&!photoUnlock;
- el("personal-photo-unlock-form").hidden=Boolean(photoUnlock);
+
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
  el("viewnote").textContent=view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?"Includes unverified and project listings":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
@@ -346,23 +344,6 @@ function render(){
  if(!items.length)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":view==="rejected"?"No hidden properties match these filters.":"No properties match these filters."));
  else for(const p of items)list.append(card(p));
 }
-el("personal-photo-file").addEventListener("change",async()=>{
- const input=el("personal-photo-file"),file=input.files?.[0];
- if(!file)return;
- try{
-   if(file.size>1000000)throw Error("File too large");
-   const pack=personalPack(await file.text());
-   if(!pack||!pack.entries.length)throw Error("Not a valid photo pack");
-   photoPack=pack;const saved=persist(PERSONAL_PHOTO_KEY,JSON.stringify(pack));render();
-   el("notice").textContent=saved?"Personal photos loaded on this device.":"Photo pack loaded for this session only.";
- }catch{el("notice").textContent="Could not import photo pack. Choose the personal photos JSON file.";}
- input.value="";
-});
-el("personal-photo-unlock-form").addEventListener("submit",event=>{
- event.preventDefault();const key=el("photo-unlock").value.trim();el("photo-unlock").value="";
- if(validPhotoKey(key))refreshPersonalPhotos(key);else{photoRefreshStatus="Invalid unlock code";render();}
-});
-el("clear-personal-photos").addEventListener("click",()=>{photoRequest++;photoUnlock=null;photoPack=null;photoRefreshStatus="";persist(PHOTO_UNLOCK_KEY,"");persist(PERSONAL_PHOTO_KEY,"null");render();el("notice").textContent="Personal photos locked on this device.";});
 el("feedback-form").addEventListener("submit",event=>{
  event.preventDefault();if(!editing)return;
  const values=[...el("feedback-reasons").querySelectorAll("input:checked")].map(c=>c.value);
