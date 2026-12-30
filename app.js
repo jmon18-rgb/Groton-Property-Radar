@@ -523,7 +523,10 @@ function card(p){
  const tags=node("div","tagrow");tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
  const current=currentScreen(p);
  if(current){
-   const score=node("div","score",current.score.toFixed(1)+"/100 ");score.append(node("small","","Current provisional screening score"));c.append(score);
+   const later=current.later_availability;
+   const pending=later?.status==="reported_pending"&&/^\d{4}-\d{2}-\d{2}$/.test(later.observed_on)&&typeof later.source==="string"&&later.source.startsWith("https://");
+   if(pending){const warning=node("p","association-warning","Later exact listing reports pending ("+fmtDate(later.observed_on)+"). Verify availability before pursuing; kept in the frozen scan coverage, not confirmed active. ");const source=node("a","kitchen-source","Source ↗");source.href=later.source;source.target="_blank";source.rel="noopener noreferrer";warning.append(source);c.append(warning);}
+   const score=node("div","score",current.score.toFixed(1)+"/100 ");score.append(node("small","",pending?"Frozen-cohort provisional screening score":"Current provisional screening score"));c.append(score);
    const details=node("details","score-evidence");
    details.append(node("summary","",current.modeled_weight.toFixed(1)+"% of rubric modeled · "+current.unknown_weight.toFixed(1)+"% unknown"));
    details.append(node("p","","Current as of "+fmtDate(current.as_of)+" · "+current.documented_weight.toFixed(1)+"% source-documented inputs, "+current.estimated_weight.toFixed(1)+"% estimated preferences/proxies. Unverified criteria are not coverage."));
@@ -580,7 +583,7 @@ function card(p){
 function renderCurrentCoverage(h){
  const box=el("current-scoring-coverage");if(!box||h?.schema!=="current-screen-v1"||!Number.isFinite(h.active_mean))return;
  box.hidden=false;const n=h.ordinary_active_candidates;
- box.textContent="Current scoring coverage: "+h.active_mean.toFixed(1)+"% across "+n+" ordinary active listings · "+h.scored+" scored · "+(h.documented_weight_sum/n).toFixed(1)+"% source-documented + "+(h.estimated_weight_sum/n).toFixed(1)+"% estimated · "+(100-h.active_mean).toFixed(1)+"% unknown. Historical coverage: "+(h.historical_mean??"Unknown")+"%. Target: 80%. Updated "+fmtDate(h.as_of)+".";
+ box.textContent="Current scoring coverage: "+h.active_mean.toFixed(1)+"% across "+n+" ordinary active listings in frozen scan · "+h.scored+" scored · "+(h.documented_weight_sum/n).toFixed(1)+"% source-documented + "+(h.estimated_weight_sum/n).toFixed(1)+"% estimated · "+(100-h.active_mean).toFixed(1)+"% unknown. Historical coverage: "+(h.historical_mean??"Unknown")+"%. Target: 80%. Updated "+fmtDate(h.as_of)+".";
 }
 function render(){
  const active=rows.filter(p=>!feedback.has(p.id));
