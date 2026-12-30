@@ -397,6 +397,14 @@ function card(p){
    box.append(node("p","seen","Historical assessor record; verify current tax bill, area and unit with the town. No appraisal or inspection."));
    const link=node("a","kitchen-source","MassGIS assessor data ↗");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);
  }
+ const ar=p.archived_transfer_context;
+ if(ar&&ar.qualification==="unknown_recorded_last_transfer"&&Number.isInteger(ar.n)&&ar.n>=10&&Number.isInteger(ar.at_or_below_400k)&&ar.at_or_below_400k>=0&&ar.at_or_below_400k<=ar.n&&Number.isFinite(ar.median_recorded_price)){
+   const box=node("details","score-evidence");box.append(node("summary","","Archived town transfer sample · "+(ar.segment==="house"?"houses":"condos")));
+   box.append(node("p","",ar.at_or_below_400k.toLocaleString()+" of "+ar.n.toLocaleString()+" recorded transfers at or below $400,000 · median "+cash(ar.median_recorded_price)));
+   box.append(node("p","seen","FY"+ar.fiscal_year+" assessor archive · recorded dates "+fmtDate(ar.first_date)+" – "+fmtDate(ar.last_date)+"."));
+   box.append(node("p","seen","Latest recorded transfer per parcel only; qualification, concessions and condition unknown. Incomplete historical sample, not market inventory, an appraisal or an appreciation forecast. Not used for scoring."));
+   const link=node("a","kitchen-source","MassGIS archive source");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);
+ }
  for(const own of [p.ownership_evidence,p.ownership_later_evidence].filter(Boolean)){
    const box=node("details","score-evidence"),fee=own.listing_fee_monthly;
    box.append(node("summary","",own.after_snapshot?"Later ownership claims — not in snapshot":["conflicting","stale_conflict"].includes(own.fee_state)?"HOA fee discrepancy — verify":"Dated listing ownership claims"));
