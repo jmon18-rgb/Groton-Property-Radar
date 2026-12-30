@@ -290,13 +290,27 @@ function townPreferenceDetail(ctx){
  if(Number.isFinite(t.gfc_drawdown))box.append(node("p","","2006–2012 historical peak-to-trough change: "+t.gfc_drawdown.toFixed(1)+"%"));
  box.append(node("p","","Historical downside and graduation preference only; no future appreciation or resale prediction."));return box;
 }
+function visualReviewCard(p){
+ const v=p.visual_review;if(!v)return null;
+ const box=node("div","kitchen-card");box.append(node("strong","","Visual condition audit"));
+ const names={kitchen:"Kitchen",bathroom:"Bathroom",living:"Living area",bedroom:"Bedroom"},appearance={updated_appearing:"Updated-looking",maintained_appearing:"Maintained-looking",cosmetic_wear:"Cosmetic wear",visible_disrepair:"Visible disrepair",unfinished:"Unfinished"};
+ box.append(node("p","seen",v.photos_viewed+" actual photos viewed · "+v.visual_coverage+"% of interior appearance rubric observed"));
+ for(const r of v.rooms||[])box.append(node("p","",names[r.room]+": "+appearance[r.appearance]+(r.staging==="unknown"?" · staging unverified":"")));
+ if(v.exterior_viewed)box.append(node("p","seen",v.exterior_viewed+" exterior photo"+(v.exterior_viewed===1?"":"s")+" — no interior credit"));
+ if(v.caption_conflict)box.append(node("p","association-warning","Gallery captions describe worn and updated-looking presentations. Actual unit and staging need verification."));
+ else if(v.caption_only)box.append(node("p","seen","Source captions only; image pixels not accessible."));
+ if(v.visible_concerns?.length)box.append(node("p","association-warning","Visible concern: "+v.visible_concerns.map(s=>s.replaceAll("_"," ")).join(", ")));
+ if(v.appearance_range)box.append(node("p","seen","Conditional appearance range "+v.appearance_range.join("–")+"/100; not a condition or purchase score."));
+ box.append(node("p","seen","Photos cannot establish system function, hidden damage or structural condition. No purchase score points awarded."));
+ const a=node("a","kitchen-source","Review source gallery ↗");a.href=v.source;a.target="_blank";a.rel="noopener noreferrer";box.append(a);return box;
+}
 function card(p){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
  if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
  c.append(gallery(p),top);
  const facts=node("div","facts");
- for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));
+ for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);
  const cr=p.comp_review;
  if(cr&&Number.isFinite(cr.count)&&cr.count>0){
    const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+" matched closed sale"+(cr.count===1?"":"s")+" · "+cr.same_street+" same street"));
@@ -391,7 +405,7 @@ function render(){
  const items=pool.filter(p=>(view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&(!type||p.type===type)&&kitchenFilter(p,kf,currentVote(p,kitchenVotes))&&(!q||(p.address+" "+p.town+" "+p.state).toLowerCase().includes(q)));
  const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(b.score??b.review_score??-1)-(a.score??a.review_score??-1)||a.price-b.price;
  items.sort((a,b)=>sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?Number(b.shortlist)-Number(a.shortlist)||kitchenPriority(a,currentVote(a,kitchenVotes))-kitchenPriority(b,currentVote(b,kitchenVotes))||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||((b.score_context??b.review_context)?.modeled_weight??0)-((a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
- el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
+ el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" inline · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>snapshotKitchen(p.kitchen_review)).length+" with kitchen evidence · "+items.filter(p=>p.visual_review?.visual_coverage>0).length+" interior visual audits · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
 
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
