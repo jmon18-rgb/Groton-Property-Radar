@@ -326,7 +326,7 @@ function card(p){
  if(p.visual_review?.mixed_presentation)c.append(node("p","association-warning","Before/after or virtual staging"+(p.visual_review.presentation_basis==="owner_reported"?" reported":" flagged")+" — judge the actual before photos, not the rendered after photos."));
  c.append(top);
  const facts=node("div","facts");
- for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);const ec=evidenceCard(p);if(ec)c.append(ec);
+ for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)c.append(vr);const ec=evidenceCard(p);if(ec)c.append(ec);
  
  const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);c.append(audit);}
  if(p.availability_note)c.append(node("p","association-warning",p.availability_note));
@@ -377,6 +377,24 @@ function card(p){
    }
    box.append(node("p","seen","Historical assessor record; verify current tax bill, area and unit with the town. No appraisal or inspection."));
    const link=node("a","kitchen-source","MassGIS assessor data ↗");link.href="https://www.mass.gov/info-details/massgis-data-property-tax-parcels";link.target="_blank";link.rel="noopener noreferrer";box.append(link);c.append(box);
+ }
+ const own=p.ownership_evidence;
+ if(own){
+   const box=node("details","score-evidence"),fee=own.listing_fee_monthly;
+   box.append(node("summary","",["conflicting","stale_conflict"].includes(own.fee_state)?"HOA fee discrepancy — verify":"Dated listing ownership claims"));
+   if(Number.isFinite(fee))box.append(node("p","", "Monthly fee stated by source: $"+fee.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2})));
+   else if(Number.isFinite(own.listing_fee_display))box.append(node("p","seen","Fee field: "+cash(own.listing_fee_display)+"; billing frequency not established."));
+   if(own.fee_state==="stale_conflict")box.append(node("p","seen","Prior discrepancy remains unresolved; listing data is stale."));
+   if(["conflicting","stale_conflict"].includes(own.fee_state))box.append(node("p","association-warning","Provider fee "+cash(p.hoa)+" vs source "+cash(fee)+"/mo. Cost midpoint and score withheld; confirm actual dues."));
+   if(own.fee_state==="prior_source_differs")box.append(node("p","association-warning","Earlier source shows "+cash(own.alternate_fee_claim)+"; current source agrees with provider, but confirm whether dues changed."));
+   if(own.fee_state==="corroborated")box.append(node("p","seen","Source explicitly states monthly frequency and agrees with provider (allowing sub-dollar display rounding)."));
+   if(Number.isFinite(own.annual_tax))box.append(node("p","", "Listing tax ("+own.tax_year+"): "+cash(own.annual_tax)+"/yr"+(own.tax_state==="conflicting"?" — differs from saved claim":"")));
+   if(own.heat)box.append(node("p","", "Heating claim: "+own.heat.replaceAll("_"," ")));
+   if(own.heat_included===true)box.append(node("p","","Heat explicitly listed as included."));
+   if(own.listed_utilities?.length)box.append(node("p","seen","Listed fee utilities: "+own.listed_utilities.join(", ")+". Other inclusions unknown."));
+   box.append(node("p","seen","Broker display date "+fmtDate(own.source_date)+". Listing claims only; verify current bill, fee inclusions and assessments."));
+   for(const [name,url] of [["Dated listing",own.source],["Monthly fee source",own.fee_source],["Earlier alternative fee source",own.alternate_fee_source]])if(url){const a=node("a","kitchen-source",name+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}
+   c.append(box);
  }
  const hc=p.heating_context, sc=p.school_context;
  if(hc){
