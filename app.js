@@ -297,6 +297,16 @@ function card(p){
  c.append(gallery(p),top);
  const facts=node("div","facts");
  for(const f of [p.type,p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA":p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(kitchenCard(p));
+ const cr=p.comp_review;
+ if(cr&&Number.isFinite(cr.count)&&cr.count>0){
+   const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+" matched closed sale"+(cr.count===1?"":"s")+" · "+cr.same_street+" same street"));
+   detail.append(node("p","","Asking $/sq ft "+(cr.ask_vs_median_ppsf_pct>=0?"+":"")+cr.ask_vs_median_ppsf_pct+"% relative to sample median."));
+   if(cr.count>=3)detail.append(node("p","","Size-scaled sample median "+cash(cr.reference_price)+" · observed sample range "+cash(cr.sample_low)+"–"+cash(cr.sample_high)+". This is not a valuation interval."));
+   detail.append(node("p","seen","Listing-reported sales; condition, HOA, financing eligibility and transaction terms are not independently adjusted. No additional score points."));
+   for(const r of cr.rows||[]){const link=node("a","kitchen-source",r.address+" · "+cash(r.price)+" · "+fmtDate(r.sale_date));link.href=r.source;link.target="_blank";link.rel="noopener noreferrer";const line=node("p","seen");line.append(link);detail.append(line);}
+   c.append(detail);
+ }
+
  const nc=p.negotiation_context;
  if(nc){
    const block=node("div","kitchen-card");
@@ -340,7 +350,7 @@ function card(p){
      if(Number.isFinite(ctx.heating_points))evidence.append(node("p","","Heating preference: "+ctx.heating_points+" / 3 points (provisional; not actual energy costs)."));
      const h=ctx.town_history, cc=ctx.closed_comps;
      if(h&&Number.isFinite(h.cagr_5y)) evidence.append(node("p","","Town / property type: "+h.cagr_5y.toFixed(2)+"% annualized over 5 years (Zillow ZHVI, "+fmtDate(h.as_of)+"). Historical only; no forecast points awarded."));
-     if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Verified listing-reported closed sales: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
+     if(cc&&Number.isFinite(cc.count)) evidence.append(node("p","","Listing-reported closed sales: "+cc.count+(Number.isFinite(cc.ask_vs_median_ppsf_pct)?" · asking $/sqft "+(cc.ask_vs_median_ppsf_pct>=0?"+":"")+cc.ask_vs_median_ppsf_pct.toFixed(1)+"% vs sample median":"")+". "+(cc.modeled_weight>0?cc.modeled_weight+" points of rubric modeled":"Not enough validated evidence for closed-sale score points")+". Not an appraisal."));
      const townDetail=townPreferenceDetail(ctx);if(townDetail)evidence.append(townDetail);
      c.append(evidence);
    }else c.append(node("p","seen","Evidence coverage unavailable for this saved snapshot."));
