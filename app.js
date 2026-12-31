@@ -636,6 +636,29 @@ const FOLLOW_UP={
  common_heat_outage:"Can you provide the records for boiler/hot-water repairs after January 2026, any remaining charges, and the plan for another outage?",
  water_order:"Which water system serves this unit, and are any follow-up records available for the administrative order?"
 };
+const PERMIT_SCOPE={
+ kitchen_finishes:"kitchen cabinets and tile floor",roof_scope:"roof replacement, possibly shared",
+ electric:"electrical work",plumbing:"plumbing",gas_pipe:"gas piping",deck:"deck work",
+ furnace:"gas furnace replacement",bath_valve:"tub and shower valve and drain"
+};
+function permitWork(p){
+ const s=currentScreen(p),rows=s?.issued_work;
+ if(!Array.isArray(rows)||!rows.length||rows.length>5||!retainedReview(s,scan)||s.later_availability||
+    p.historical||p.availability_note||p.status!=="Reported active"||p.link_kind!=="Matched listing"||
+    s.condition_check?.matched_asking_price!==p.price)return "";
+ const items=[];
+ for(const x of rows){
+  if(!x||Object.keys(x).length!==2||typeof x.scope!=="string"||!Object.hasOwn(PERMIT_SCOPE,x.scope)||
+     !Number.isInteger(x.year)||x.year<1900||x.year>Number(scan.slice(0,4)))return "";
+  const label=PERMIT_SCOPE[x.scope]+" ("+x.year+")";
+  if(items.includes(label))return "";
+  items.push(label);
+ }
+ return items.join(", ");
+}
+function sellerHistory(f){
+ return typeof f.basis==="string"&&f.basis.startsWith("Exact-unit September 2026 owner advertisement");
+}
 function conditionQuestions(p,check){
  // Share only property identification and controlled questions, never votes,
  // price limits, scores, source notes or privately entered feedback.
@@ -646,6 +669,10 @@ function conditionQuestions(p,check){
   return lines.join("\n");
  }
  for(const key of check.alerts)if(Object.hasOwn(FOLLOW_UP,key))ask(FOLLOW_UP[key]);
+ const work=permitWork(p);
+ if(work)ask("Can you share the final inspections or closeout records for the permitted work covering "+work+"?");
+ if([...check.factors.values()].some(sellerHistory))
+  ask("Can you document when the furnace, water heater and windows were replaced and share any warranties?");
  const kitchen=kitchenDisplay(p,scan);
  if(kitchen?.conflict)ask("The listing and floor plan give different kitchen sizes. Can you confirm the measurements and clear width between counters?");
  else if(kitchen?.combined)ask("What are the kitchen dimensions without the dining area, including the clear width between counters?");
@@ -741,6 +768,10 @@ function conditionCard(p){
  if(repairDisclosure(p))box.append(node("p","check-warn","The seller says they’ll pay the deck, patio and road repair fee at closing. Confirm the amount and get proof of payment."));
  const historical=[...factors.values()].filter(f=>/^Prior exact-unit listing for the \d{4}-\d{2}-\d{2} sale reported /.test(f.basis));
  for(const f of historical)box.append(node("p","check-warn",CONDITION_PARTS[f.id]+" — "+f.basis));
+ const work=permitWork(p);
+ if(work)box.append(node("p","seen","Town permit records cover "+work+". Completion and final inspections are unconfirmed. No score credit."));
+ if([...factors.values()].some(sellerHistory))
+  box.append(node("p","seen","A September 2026 owner ad reported a newer furnace and water heater and new windows. Dates and current condition are unconfirmed."));
  systemDetails(box,p,factors);
  box.append(questionControl(p,check));
  box.append(node("p","seen","Photos show visible finishes only. Confirm equipment operation, hidden damage and any shared repairs in person and with records."));
