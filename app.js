@@ -1310,8 +1310,14 @@ function render(){
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value,kf=el("kitchen-filter").value;
  const cf=el("condition-filter").value;
  el("condition-tools").hidden=view!=="checks";
+ // Per-render only. The summary, badge and displayed cards must use the
+ // same eligible IDs, including when the user changes a vote or filter.
+ const validatedChecks=new Map();
  function includeCheck(p){
   const check=conditionCheck(p,scan);if(!check)return false;
+  validatedChecks.set(p,check);
+  if(cf==="shortlisted")return !!p.shortlist;
+  if(cf==="no_views")return check.usable===0;
   const vote=myCondition(p,conditionVotes,scan);
   if(cf.startsWith("photos_"))return cf==="photos_"+visibleCondition(p,check).key;
   if(cf==="gaps")return check.usable<4;
@@ -1326,22 +1332,26 @@ function render(){
  }
  const matchesFilters=p=>matchesType(p,type)&&kitchenFilter(p,kf,currentVote(p,kitchenVotes),scan)&&(!q||matchesAddress(p,q));
  const filtered=active.filter(matchesFilters);
+ const matchingChecks=new Set(filtered.filter(includeCheck));
  if(view==="checks"){
-  const checks=filtered.map(p=>conditionCheck(p,scan)).filter(Boolean);
+  const checks=Array.from(matchingChecks,home=>validatedChecks.get(home));
   const results={maintained:0,wear:0,repairs:0,verify:0};
-  for(const home of filtered){
-    const result=visibleCondition(home,conditionCheck(home,scan));
+  for(const home of matchingChecks){
+    const result=visibleCondition(home,validatedChecks.get(home));
     if(result)results[result.key]++;
   }
   el("photo-results").textContent=results.maintained+(results.maintained===1?" looks":" look")+" maintained · "+results.wear+(results.wear===1?" shows":" show")+" wear · "+results.repairs+" with possible repairs · "+results.verify+(results.verify===1?" needs":" need")+" more checks";
   const four=checks.filter(c=>c.usable===4).length;
   const some=checks.filter(c=>c.usable>0).length;
-  el("condition-results").textContent=checks.length+" checked · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe photos only. No inspection is implied.";
+  const neither=checks.filter(c=>!c.factors.has("heating_condition")&&!c.factors.has("hot_water_condition")).length;
+  const one=checks.filter(c=>c.factors.has("heating_condition")!==c.factors.has("hot_water_condition")).length;
+  el("condition-results").textContent=checks.length+" checked · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. "+
+   (checks.length?"Heating and water heater history · "+neither+" missing both · "+one+" missing one. Photos can’t confirm operation.":"");
  }
- el("checkcount").textContent=filtered.filter(includeCheck).length;
+ el("checkcount").textContent=matchingChecks.size;
  el("reviewcount").textContent=filtered.filter(needsConditionReview).length;
  let pool=view==="rejected"?[...feedback.values()].map(f=>[...rows,...watchRows].find(p=>p.id===f.id)||{...f.property,historical:true}):view==="negotiation"?negotiations:view==="saved"?[...active,...watch]:active;
- const items=pool.filter(p=>((view==="checks"&&includeCheck(p))||view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&matchesFilters(p));
+ const items=pool.filter(p=>((view==="checks"&&matchingChecks.has(p))||view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&matchesFilters(p));
  // Keep the entire in-budget inventory discoverable. An uncertain home is
  // still searchable, but cannot displace an ordinary lead in the opening view.
  const tier=p=>p.status!=="Reported active"||hasPurchaseTerms(p)||currentScreen(p)?.later_availability?2:p.shortlist?0:1;
