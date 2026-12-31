@@ -199,7 +199,8 @@ function conditionCheck(p,scan){
  if("unresolved_frames" in x&&(!x.mixed_or_disclosed||x.rooms.length||!Number.isInteger(x.unresolved_frames)||x.unresolved_frames<2||x.unresolved_frames>100))return null;
  const seen=new Set(),rooms=[];
  for(const r of x.rooms){
-  if(!r||!Object.hasOwn(ROOM_NAMES,r.room)||!Object.hasOwn(ROOM_LOOK,r.appearance)||!Object.hasOwn(ROOM_METHOD,r.method)||
+  if(!r||typeof r.room!=="string"||typeof r.method!=="string"||typeof r.appearance!=="string"||
+     !Object.hasOwn(ROOM_NAMES,r.room)||!Object.hasOwn(ROOM_LOOK,r.appearance)||!Object.hasOwn(ROOM_METHOD,r.method)||
      seen.has(r.room)||!conditionDay(r.observed_on)||
      Object.keys(r).some(k=>!["room","method","observed_on","appearance","flooring_differs","partial","display_only"].includes(k))||
      ("partial" in r&&(r.partial!==true||r.method!=="gallery"))||
