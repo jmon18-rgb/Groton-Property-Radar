@@ -164,16 +164,23 @@ function reviewPage(ref,method){
      new Set(nums).size!==nums.length||!(method==="gallery"||(method==="paired"&&nums.length===2))))return null;
  return {url,nums};
 }
+function conditionDay(day){
+ return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
+}
 function conditionCheck(p,scan){
  const s=currentScreen(p),x=s?.condition_check;
- if(!x||p.historical||p.photo_warning||(p.purchase_terms!=null&&(!Array.isArray(p.purchase_terms)||p.purchase_terms.length>0))||p.condition_key==="project"||p.status!=="Reported active"||
+ if(!x||!conditionDay(scan)||!conditionDay(s.as_of)||s.as_of<scan||p.historical||p.photo_warning||(p.purchase_terms!=null&&(!Array.isArray(p.purchase_terms)||p.purchase_terms.length>0))||p.condition_key==="project"||p.status!=="Reported active"||
     p.link_kind!=="Matched listing"||s.inventory_as_of!==scan||x.matched_asking_price!==p.price||
     typeof x.mixed_or_disclosed!=="boolean"||!Array.isArray(x.rooms)||!Array.isArray(s.factors))return null;
  if("unresolved_frames" in x&&(!x.mixed_or_disclosed||x.rooms.length||!Number.isInteger(x.unresolved_frames)||x.unresolved_frames<2||x.unresolved_frames>100))return null;
  const seen=new Set(),rooms=[];
  for(const r of x.rooms){
   if(!r||!Object.hasOwn(ROOM_NAMES,r.room)||!Object.hasOwn(ROOM_LOOK,r.appearance)||!Object.hasOwn(ROOM_METHOD,r.method)||
-     seen.has(r.room)||!/^\d{4}-\d{2}-\d{2}$/.test(r.observed_on)||!Number.isFinite(Date.parse(r.observed_on))||
+     seen.has(r.room)||!conditionDay(r.observed_on)||
+     Object.keys(r).some(k=>!["room","method","observed_on","appearance","flooring_differs","partial","display_only"].includes(k))||
+     ("partial" in r&&(r.partial!==true||r.method!=="gallery"))||
+     ("display_only" in r&&(r.display_only!==true||r.method!=="paired"))||
+     (r.method==="paired"&&!x.mixed_or_disclosed)||
      r.observed_on>s.as_of||Date.parse(s.as_of)-Date.parse(r.observed_on)>60*86400000||
      ("flooring_differs" in r&&(r.flooring_differs!==true||!x.mixed_or_disclosed||r.method!=="paired"||!["living","kitchen"].includes(r.room)))||
      (x.mixed_or_disclosed&&!["paired","before"].includes(r.method)))return null;
@@ -564,6 +571,8 @@ function conditionCard(p){
  if(p.ownership_evidence?.closing_disclosure==="seller_reports_deck_road_fee")box.append(node("p","check-warn","The seller says they’ll pay the deck, patio and road repair fee at closing. Confirm the amount and get proof of payment."));
  const historical=[...factors.values()].filter(f=>/^Prior exact-unit listing for the \d{4}-\d{2}-\d{2} sale reported /.test(f.basis));
  for(const f of historical)box.append(node("p","check-warn",CONDITION_PARTS[f.id]+" — "+f.basis));
+ if(!factors.has("heating_condition")&&!factors.has("hot_water_condition"))
+  box.append(node("p","seen","Ask for heating and water heater installation dates and service records. Room photos cannot confirm either system works."));
  const systems=Object.keys(CONDITION_PARTS).slice(3,8);
  for(const [state,title] of [[true,"Some records or listing evidence"],[false,"No system evidence"]]){
   const parts=systems.filter(k=>factors.has(k)===state).map(k=>CONDITION_PARTS[k]);
@@ -934,7 +943,8 @@ function render(){
   if(cf==="gaps")return check.usable<4;
   if(cf==="four")return check.usable===4;
   if(cf==="mixed")return check.mixed;
-  if(cf==="flags")return check.caution||p.condition_key==="review";
+  if(cf==="flags")return check.caution||check.mixed||!!check.notes||["review","cosmetic"].includes(p.condition_key);
+  if(cf==="no_equipment")return !check.factors.has("heating_condition")&&!check.factors.has("hot_water_condition");
   if(cf==="unrated")return !vote;
   return !cf||cf===vote;
  }
