@@ -606,22 +606,39 @@ function systemDetails(box,p,factors){
   const parts=systems.filter(k=>factors.has(k)===state).map(k=>CONDITION_PARTS[k]);
   if(parts.length)box.append(node("p","seen",title+" — "+parts.join(", ")+"."));
  }
- const claims=new Map();
+ // A scored listing claim is still a claim. Keep the dated description
+ // accessible in this panel even after the model has used it.
+ const reports=systemReports(p);
+ const list=node("ul");
+ for(const report of reports){
+  const item=node(report.warning?"p":"li",report.warning?"check-warn":"",report.label+" · "+report.text+" ");
+  item.append(reviewLink(report.source,"Reviewed "+fmtDate(report.date)));
+  if(report.warning)box.append(item);
+  else list.append(item);
+ }
+ const heater=factors.get("hot_water_condition")?.basis;
+ if(!p.current_screen.later_availability&&heater?.startsWith("Listing suggests the water heater may have been replaced"))
+  list.append(node("li","",heater));
+ if(list.children.length){
+  const details=node("details","system-claims");
+  details.append(node("summary","","What the listing reports about systems and repairs"),list);
+  box.append(details);
+ }
+}
+function systemReports(p){
+ const reports=[],seen=new Set();
  for(const rec of [p.listing_detail_context,p.component_audit]){
-  if(!currentDisclosure(p,rec))continue;
-  for(const k of systems){
-   const field=k==="plumbing_condition"?"plumbing_structure":k.replace("_condition","");
+  if(!currentDisclosure(p,rec)||typeof rec.source!=="string"||rec.source.length>700||
+     !/^https:\/\/[a-z0-9.-]+\/[^\s\\]*$/i.test(rec.source))continue;
+  for(const field of ["heating","hot_water","electrical","roof_windows","plumbing_structure"]){
    const claim=rec.components?.[field];
-   if(factors.has(k)||typeof claim!=="string"||!claim.trim()||claims.has(claim))continue;
-   claims.set(claim,(field==="plumbing_structure"?"Plumbing or structure":CONDITION_PARTS[k])+" · "+claim+" ("+fmtDate(rec.observed_on)+")");
+   if(typeof claim!=="string"||!claim.trim()||seen.has(field+"|"+claim.trim()))continue;
+   const label=field==="plumbing_structure"?"Plumbing or structure":CONDITION_PARTS[field+"_condition"];
+   reports.push({field,label,text:claim.trim(),date:rec.observed_on,source:rec.source,warning:/^caution:/i.test(claim.trim())});
+   seen.add(field+"|"+claim.trim());
   }
  }
- if(claims.size){
-  const details=node("details","system-claims"),list=node("ul");
-  details.append(node("summary","","What the listing reports about unverified systems"));
-  for(const text of claims.values())list.append(node("li","",text));
-  details.append(list);box.append(details);
- }
+ return reports;
 }
 const FOLLOW_UP={
  as_is:"Which known issues or nonworking appliances are included in the as-is sale?",
@@ -677,7 +694,7 @@ function conditionQuestions(p,check){
  if(check.factors.get("electrical_condition")?.basis?.startsWith("Prior exact-unit listing for the "))
   ask("Can you share the scope and date of the previous electrical work and any final inspection records?");
  if([...check.factors.values()].some(sellerHistory))
-  ask("Can you document when the furnace, water heater and windows were replaced and share any warranties?");
+  ask("Can you document when the furnace, water heater and windows were replaced, provide service records and share any warranties?");
  const kitchen=kitchenDisplay(p,scan);
  if(kitchen?.conflict)ask("The listing and floor plan give different kitchen sizes. Can you confirm the measurements and clear width between counters?");
  else if(kitchen?.combined)ask("What are the kitchen dimensions without the dining area, including the clear width between counters?");
@@ -694,10 +711,14 @@ function conditionQuestions(p,check){
   const concerns=check.rooms.filter(r=>!r.partial&&!r.display_only&&["repair_concern","cosmetic_wear"].includes(r.appearance));
   if(concerns.length)ask("Is any work needed in the "+concerns.map(r=>ROOM_NAMES[r.room].toLowerCase()).join(" or ")+"?");
  }
- const systems=[];
- if(!check.factors.has("heating_condition"))systems.push("heating system");
- if(!check.factors.has("hot_water_condition"))systems.push("water heater");
- if(systems.length)ask("Can you share installation and service records for the "+systems.join(" and ")+"?");
+ const reports=systemReports(p);
+ if(reports.some(r=>r.field==="electrical"&&r.text==="Caution: fuse panel disclosed; electrician review"))
+  ask("Is the fuse panel still installed, and can you share an electrician’s assessment or an upgrade estimate?");
+ if(reports.some(r=>r.field==="roof_windows"&&r.text==="Caution: association roof replaced in 2006; verify capital plan"))
+  ask("What does the latest reserve study say about the roof’s remaining life and funds for replacement?");
+ // A seller description alone does not verify equipment history.
+ if(![...check.factors.values()].some(sellerHistory))
+  ask("Can you share installation dates and service records for the heating system and water heater?");
  if(tourInfo(p)?.topic==="verify_hvac_and_photos")ask("Can you share the invoice and warranty for the heating and cooling replacement?");
  if(p.type!=="House"&&!repairDisclosure(p)&&!check.alerts.some(k=>k.endsWith("assessment")||k.endsWith("assessments")))
   ask("Are there planned shared repairs, special assessments or outstanding fees for this unit?");
