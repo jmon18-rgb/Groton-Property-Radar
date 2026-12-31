@@ -291,7 +291,7 @@ function conditionCheck(p,scan){
  const caution=alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usableRooms=new Set(rooms.filter(r=>!r.partial&&!r.display_only).map(r=>r.room));
  const usable=usableRooms.size;
- return {rooms,factors,caution,alerts,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!usableRooms.has(k)),pending:!!s.later_availability};
+ return {rooms,factors,caution,alerts,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!usableRooms.has(k)),pending:!!s.later_availability||!!p.availability_note||p.availability_review?.latest?.provider_agrees===false};
 }
 // Visible appearance only. Never reverse a listing caution, override an
 // availability check, infer a hidden system result, or change a score.
@@ -879,6 +879,18 @@ function conditionCard(p){
  summary.append(node("strong","","Condition check"),node("span",result.key==="maintained"?"":"check-warn",result.label+" · "+count+"/4 room types"));
  box.append(summary);
  const later=p.current_screen.later_availability;
+ if(pending){
+  if(later?.status==="reported_pending")box.append(node("p","check-warn","Offer reported accepted. Confirm whether backup offers are welcome before arranging a tour."));
+  else if(later?.status==="availability_disputed"&&later.broker_unavailable_on==="2026-12-31"&&
+      later.observed_on==="2026-12-30"&&p.id==="b55b39b0664e3289"&&p.price===305000&&p.sqft===1058&&
+      p.address==="16 Hammond Rd #1"&&p.town==="Milford"&&p.state==="NH"&&
+      p.url==="https://laerrealty.rewsllc.com/nh-real-estate/milford/16-hammond-road-1-mls-5117479"&&
+      later.corroboration==="https://www.movoto.com/milford-nh/16-hammond-rd-apt-1-milford-nh-03055-890_5037535/"&&
+      p.current_screen.as_of>=later.broker_unavailable_on&&p.current_screen.as_of<="2027-01-29"){
+   const warning=node("p","check-warn","The broker marked this unit unavailable. Movoto also showed it off market on "+fmtDate(later.broker_unavailable_on)+". No sale confirmed. ");
+   warning.append(reviewLink(later.corroboration,"Check listing status"));box.append(warning);
+  }else box.append(node("p","check-warn","Confirm that this unit is still for sale before relying on these photos."));
+ }
  if(pending&&later?.status==="reported_pending"&&p.current_screen.condition_check.prior_parcel_caution===true&&
     conditionDay(later.observed_on)&&later.observed_on<=scan&&
     Date.parse(p.current_screen.as_of)-Date.parse(later.observed_on)<=30*86400000)
@@ -1414,8 +1426,9 @@ function render(){
   if(cf==="gaps")return check.usable<4;
   if(cf==="four")return check.usable===4;
   if(cf==="mixed")return check.mixed;
-  if(cf==="flags")return check.caution||check.mixed||!!check.notes||["review","cosmetic"].includes(p.condition_key);
-  if(cf==="warnings")return check.alerts.length>0||!!repairDisclosure(p);
+  if(cf==="availability")return check.pending;
+  if(cf==="flags")return check.pending||check.caution||check.mixed||!!check.notes||["review","cosmetic"].includes(p.condition_key);
+  if(cf==="warnings")return check.pending||check.alerts.length>0||!!repairDisclosure(p);
   if(cf==="one_equipment")return check.factors.has("heating_condition")!==check.factors.has("hot_water_condition");
   if(cf==="no_equipment")return !check.factors.has("heating_condition")&&!check.factors.has("hot_water_condition");
   if(cf==="unrated")return !vote;
@@ -1504,7 +1517,7 @@ el("copy-feedback").addEventListener("click",async()=>{
 // Only public filter values may leave the device. Never serialize a vote,
 // personal assessment, typed note, local rejection or arbitrary query text.
 const publicChecks=[
- ["condition","condition-filter",["shortlisted","photos_maintained","photos_wear","photos_repairs","photos_verify","four","flags","warnings","one_equipment","no_equipment","no_views","gaps","mixed"]],
+ ["condition","condition-filter",["shortlisted","photos_maintained","photos_wear","photos_repairs","photos_verify","four","flags","warnings","availability","one_equipment","no_equipment","no_views","gaps","mixed"]],
  ["kitchen","kitchen-filter",["promising_layout","compact_review","unknown"]],
  ["type","type",["Condo","House","Townhouse"]]
 ];
