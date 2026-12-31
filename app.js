@@ -184,6 +184,10 @@ const CONDITION_ALERTS={
  cooking_conflict:"The listing sources disagree on stove fuel. Verify the installed range.",
  historical_flood:"An older assessor card flags flood risk. Confirm the current building map and insurance.",
  complex_flood:"The complex has a flood history or mapped exposure. Check access and this building separately.",
+ prior_assessment:"An earlier listing showed a $38,000 special assessment. The later listing omits the amount. Verify the balance and who pays.",
+ septic_dates:"The town recorded septic approvals in 2024. The listing reports new septic in 2025. Confirm the work and dates.",
+ workshop_ceiling:"Workshop photos show uneven ceiling color and an opening near the edge. Ask for a closer look.",
+ carpet_shading:"The bedroom carpet looks uneven near the closet. Check whether it’s lighting or wear.",
  parcel_flood:"A mapped flood-risk warning applies to a parcel point. Verify the building location and insurance separately.",
  other_assessments:"Other units reported seller-paid assessments. Request this unit’s balance.",
  septic_assessment:"Another unit reported a paid septic assessment. Verify this unit’s share.",
@@ -205,6 +209,13 @@ function conditionAlerts(p,scan){
      (s.unit_reviewed_on==="2026-12-30"&&scan>="2026-12-30"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"&&p.town==="Acton"&&p.state==="MA"&&
        ({sewer_conflict:"5beec596e1dc4079|386 Great Rd #A8|278300|670",private_sewer:"e203b48373729bb7|48 Great Rd #18|280000|458",
          shared_treatment:"f3021c7966981388|401 Great Rd #6|399900|722"})[k]===[p.id,p.address,p.price,p.hoa].join("|"))) &&
+    (!["prior_assessment","septic_dates","workshop_ceiling","carpet_shading"].includes(k)||
+     (s.unit_reviewed_on==="2026-12-30"&&p.state==="NH"&&s.as_of<="2027-01-29"&&
+      (k!=="prior_assessment"||(s.as_of>="2026-12-31"&&p.hoa===565&&p.url==="https://www.zillow.com/homedetails/31-Pondview-Dr-Merrimack-NH-03054/74302139_zpid/"))&&
+      (!["workshop_ceiling","carpet_shading"].includes(k)||(!p.visual_review?.caption_conflict&&!p.visual_review?.mixed_presentation&&
+        s.condition_check.rooms?.some(r=>r?.method==="gallery"&&r.room===(k==="workshop_ceiling"?"living":"bedroom"))))&&
+      ({prior_assessment:"4bf93b7b6f37f1e0|31 Pondview Dr|Merrimack|399000",septic_dates:"0668d902a6d03fe6|9 Old Nashua Rd #A3|Amherst|375000",
+        workshop_ceiling:"a427218e2462277a|217 South St #29/96|Milford|395900",carpet_shading:"f1fcd974cc26ac3d|59 Ponemah Hill Rd #2-203|Milford|275000"})[k]===[p.id,p.address,p.town,p.price].join("|"))) &&
     (k!=="outlet_covers"||(p.id==="d7cc6cdf40f35a27"&&p.address==="18 Westford Rd #20"&&p.price===350000&&
       p.visual_review?.reviewed_on==="2026-12-30"&&p.visual_review.caption_conflict===false&&p.visual_review.mixed_presentation===false&&
       p.visual_review.source==="https://www.redfin.com/MA/Ayer/18-Westford-Rd-01432/unit-20/home/11369681"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"))&&
@@ -678,7 +689,7 @@ function systemDetails(box,p,factors){
    // Preserve fixture-only limits, service amps and the distinction between a
    // prior unit claim and work reported at a different unit in the building.
    const field=k==="plumbing_condition"?"plumbing_structure":k.replace("_condition","");
-   if(f.basis.startsWith("Specific reported system replacement or caution")&&reports.some(r=>r.field===field))continue;
+   if(f.basis==="Specific reported system replacement or caution; actual operation/inspection unknown"&&reports.some(r=>r.field===field))continue;
    list.append(node("li","",CONDITION_PARTS[k]+" · "+f.basis));
   }
  }
@@ -734,6 +745,10 @@ const FOLLOW_UP={
  historical_flood:"Can you share the current flood determination and any flood insurance requirements?",
  complex_flood:"Has flooding affected this building, the unit or its access routes?",
  parcel_flood:"Can you share a building-specific flood determination and any insurance requirements?",
+ prior_assessment:"Can you share the assessment notice, current ledger and written payoff for the previously listed $38,000 assessment, including who pays any balance?",
+ septic_dates:"Can you share the 2024 septic approvals, confirm the scope of the 2025 work and provide the final declaration and maintenance records?",
+ workshop_ceiling:"Can you send a current close-up of the workshop ceiling opening and describe any related work?",
+ carpet_shading:"Can you send a current daylight photo of the bedroom carpet near the closet?",
  other_assessments:"Can you confirm this unit’s assessment balance and any upcoming projects?",
  septic_assessment:"Does this unit have a septic assessment or outstanding balance?",
  common_heat_outage:"Can you provide the records for boiler/hot-water repairs after January 2026, any remaining charges, and the plan for another outage?",
