@@ -37,12 +37,19 @@ function kitchenLater(p,asOf){
  if(!d||!kitchenSource(k.source_url)||k.after_snapshot!==true||k.matched_snapshot!==asOf||day(k.observed_on)-day(asOf)!==86400000||p.status!=="Reported active"||p.link_kind!=="Matched listing"||!Number.isFinite(p.price)||p.price<=0||p.price!==k.matched_asking_price)return null;
  return {...d,source_url:k.source_url,observed_on:k.observed_on,after_snapshot:true,matched_snapshot:asOf,matched_asking_price:p.price};
 }
+function retainedReview(s,scan){
+ const d=s?.unit_reviewed_on,age=Date.parse(scan)-Date.parse(d);
+ return typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&s.inventory_as_of===scan&&
+   Number.isFinite(age)&&age>=0&&age<=30*86400000&&Date.parse(s.as_of)-Date.parse(d)<=30*86400000&&
+   s.as_of>=scan&&new Date(d).toISOString().slice(0,10)===d;
+}
 function kitchenDisplay(p,asOf){
  const prior=kitchenLater(p,asOf)||snapshotKitchen(p.kitchen_review);
  const s=currentScreen(p),k=s?.kitchen_summary;
  if(!k||s.inventory_as_of!==asOf||p.status!=="Reported active"||p.link_kind!=="Matched listing"||p.historical||s.later_availability||hasPurchaseTerms(p)||
     p.availability_note||p.availability_review?.latest?.provider_agrees===false||p.price!==k.matched_asking_price||
-    k.observed_on!==s.as_of||Date.parse(k.observed_on)-Date.parse(asOf)!==86400000)return prior;
+    !((k.observed_on===s.as_of&&Date.parse(k.observed_on)-Date.parse(asOf)===86400000)||
+      (retainedReview(s,asOf)&&k.observed_on===s.unit_reviewed_on)))return prior;
  const pair=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isFinite(n)&&n>=4&&n<=35);
  const common={method:k.method,observed_on:k.observed_on,layout:prior?.layout||[],status:"layout_review",dimensions_ft:null,area_sqft:null};
  if(k.method==="size_conflict"&&pair(k.reported_ft)&&pair(k.plan_ft)){
@@ -462,6 +469,7 @@ function conditionCard(p){
  const headline=pending?"Check availability":rooms.some(r=>r.display_only)?"Caption conflict":rooms.some(r=>r.partial)?"Partial room view":caution?"Inspect flagged items":mixed?"Staging caution":count?"Room photos reviewed":"Request room photos";
  summary.append(node("strong","","Condition check"),node("span",caution||mixed?"check-warn":"",headline+" · "+count+"/4 room types"));
  box.append(summary);
+ if(retainedReview(p.current_screen,scan))box.append(node("p","seen","Same listing and asking price. Unit evidence reviewed "+fmtDate(p.current_screen.unit_reviewed_on)+"."));
  const list=node("ul");
  for(const [key,label] of Object.entries(ROOM_NAMES)){
   const r=rooms.find(r=>r.room===key);
@@ -770,7 +778,8 @@ function card(p){
  if(current){
    const later=current.later_availability;
    const pending=later?.status==="reported_pending"&&/^\d{4}-\d{2}-\d{2}$/.test(later.observed_on)&&typeof later.source==="string"&&later.source.startsWith("https://");
-   if(pending){const warning=node("p","association-warning","Later exact listing reports pending ("+fmtDate(later.observed_on)+"). Verify availability before pursuing; kept in the frozen scan coverage, not confirmed active. ");const source=node("a","kitchen-source","Source ↗");source.href=later.source;source.target="_blank";source.rel="noopener noreferrer";warning.append(source);c.append(warning);}
+   if(later?.status==="availability_disputed")c.append(node("p","association-warning","Listing sites disagree on availability. Confirm the current listing with the agent before touring."));
+   if(pending){const warning=node("p","association-warning",(later.observed_on>scan?"Later exact listing reports pending (":"Listing reported pending (")+fmtDate(later.observed_on)+"). Verify availability before pursuing; kept in the frozen scan coverage, not confirmed active. ");const source=node("a","kitchen-source","Source ↗");source.href=later.source;source.target="_blank";source.rel="noopener noreferrer";warning.append(source);c.append(warning);}
    const score=node("div","score",current.score.toFixed(1)+"/100 ");score.append(node("small","",pending?"Frozen-cohort provisional screening score":"Current provisional screening score"));c.append(score);
    const details=node("details","score-evidence");
    details.append(node("summary","",current.modeled_weight.toFixed(1)+"% of rubric modeled · "+current.unknown_weight.toFixed(1)+"% unknown"));
@@ -855,7 +864,8 @@ function render(){
  if(view==="checks"){
   const checks=filtered.map(p=>conditionCheck(p,scan)).filter(Boolean);
   const four=checks.filter(c=>c.usable===4).length;
-  el("condition-results").textContent=checks.length+" scored · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe the photos only.";
+  const some=checks.filter(c=>c.usable>0).length;
+  el("condition-results").textContent=checks.length+" scored · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe the photos only.";
  }
  el("checkcount").textContent=filtered.filter(includeCheck).length;
  el("reviewcount").textContent=filtered.filter(needsConditionReview).length;
