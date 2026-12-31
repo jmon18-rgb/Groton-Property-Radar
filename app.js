@@ -147,6 +147,23 @@ function photoNotes(x){
  }
  return entries.length?{source:n.source,count:n.count,entries}:null;
 }
+// The original listing page may reorder its gallery. Numbered references
+// describe the observed order only. Never embed externally hosted pixels.
+const PHOTO_PAGES=new Set(["bmnboston.com","www.movoto.com","www.redfin.com","www.smarthubboston.com",
+ "rachnh.com","www.themccarthygrouprealty.com","nhmehomes.com","www.elliman.com","www.thecblife.com",
+ "www.thecharlesrealty.com","www.nystatemls.com","careyandgiampa.com","www.verani.com","psutherlandgroup.com",
+ "www.era-home.com","www.moorrealty.com","www.coldwellbankerhomes.com","laerrealty.rewsllc.com","www.realtor.com"]);
+function reviewPage(ref,method){
+ const url=ref?.source;
+ if(typeof url!=="string"||url.length>=700)return null;
+ const m=/^https:\/\/([a-z0-9.-]+)\/([a-zA-Z0-9_./~-]+)$/.exec(url);
+ const bean=/^https:\/\/beangroup\.com\/(?:massachusetts|new-hampshire)\/[a-z0-9-]+\/[a-z0-9-]+\/\?listing=(?:68|268)%3AP?\d{6,10}$/.test(url);
+ if(!bean&&(!m||!PHOTO_PAGES.has(m[1])||!/[0-9]/.test(m[2])||m[2].split("/").some(k=>k==="."||k==="..")||/\.(png|jpe?g|webp|gif|pdf|json)$/i.test(url)))return null;
+ const nums=ref.photos;
+ if(nums!==undefined&&(!Array.isArray(nums)||nums.length<1||nums.length>100||nums.some(v=>!Number.isInteger(v)||v<1||v>100)||
+     new Set(nums).size!==nums.length||!(method==="gallery"||(method==="paired"&&nums.length===2))))return null;
+ return {url,nums};
+}
 function conditionCheck(p,scan){
  const s=currentScreen(p),x=s?.condition_check;
  if(!x||p.historical||p.photo_warning||(p.purchase_terms!=null&&(!Array.isArray(p.purchase_terms)||p.purchase_terms.length>0))||p.condition_key==="project"||p.status!=="Reported active"||
@@ -353,7 +370,7 @@ function matchesType(p,type){
   ||(type==="House"&&p.classification_review?.parallel_class==="single_family")
   ||(Array.isArray(p.other_types)&&p.other_types.includes(type));
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={matchesAddress,matchesType,conditionCheck,conditionDecision,readConditions,myCondition,monthlyBase,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
+if(typeof module!=="undefined"&&module.exports)module.exports={matchesAddress,matchesType,reviewPage,conditionCheck,conditionDecision,readConditions,myCondition,monthlyBase,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -476,6 +493,9 @@ function townPreferenceDetail(ctx){
  if(Number.isFinite(t.gfc_drawdown))box.append(node("p","","2006–2012 historical peak-to-trough change: "+t.gfc_drawdown.toFixed(1)+"%"));
  box.append(node("p","","Historical downside and graduation preference only; no future appreciation or resale prediction."));return box;
 }
+function reviewLink(url,label){
+ const a=node("a","kitchen-source",label+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
+}
 function conditionCard(p){
  const check=conditionCheck(p,scan);
  if(!check)return null;
@@ -486,17 +506,32 @@ function conditionCard(p){
  summary.append(node("strong","","Condition check"),node("span",caution||mixed?"check-warn":"",headline+" · "+count+"/4 room types"));
  box.append(summary);
  if(retainedReview(p.current_screen,scan))box.append(node("p","seen","Same listing and asking price. Unit evidence reviewed "+fmtDate(p.current_screen.unit_reviewed_on)+"."));
- const list=node("ul");
+ const list=node("ul"),links=p.current_screen.review_links||{};
+ let numbered=false;
  for(const [key,label] of Object.entries(ROOM_NAMES)){
   const r=rooms.find(r=>r.room===key);
-  list.append(node("li",r&&["cosmetic_wear","repair_concern"].includes(r.appearance)?"check-warn":"",
-    label+" — "+(r?ROOM_LOOK[r.appearance]+(r.partial?" in a partial view":"")+" · "+ROOM_METHOD[r.method]+" · "+fmtDate(r.observed_on)+(r.display_only?" · Caption conflict, excluded from scoring":""):"No eligible photo")));
+  const item=node("li",r&&["cosmetic_wear","repair_concern"].includes(r.appearance)?"check-warn":"",
+    label+" — "+(r?ROOM_LOOK[r.appearance]+(r.partial?" in a partial view":"")+" · "+ROOM_METHOD[r.method]+" · "+fmtDate(r.observed_on)+(r.display_only?" · Caption conflict, excluded from scoring":"") :"No eligible photo"));
+  const ref=r&&reviewPage(links[key],r.method);
+  if(ref){
+   const nums=ref.nums;
+   const txt=!nums?"Gallery":r.method==="paired"?"Less furnished #"+nums[0]+" · Alternate #"+nums[1]:
+      (nums.length===1?"Photo ":"Photos ")+nums.join(", ");
+   const a=reviewLink(ref.url,txt);
+   a.setAttribute("aria-label",label+" · "+txt+" · Open reviewed listing");
+   const line=node("div");line.append(a);item.append(line);
+   numbered=numbered||!!nums;
+  }
+  list.append(item);
  }
  if(check.unresolved)box.append(node("p","check-warn","Staging or conflicting views. Reviewed all "+check.unresolved+" photos. No reliable before view. Photos excluded from scoring. Ask for current, unstaged photos."));
  else if(mixed)box.append(node("p","check-warn","Staging or conflicting views. Only identified before photos or matched less-furnished views are shown. Dates and actual state need confirmation."));
  const flooring=rooms.filter(r=>r.flooring_differs).map(r=>ROOM_NAMES[r.room].toLowerCase());
  if(flooring.length)box.append(node("p","check-warn","Flooring differs between photos of the "+flooring.join(" and ")+". Confirm which floor is there before budgeting."));
  box.append(list);
+ const original=check.unresolved&&reviewPage(links.unresolved,"unresolved");
+ if(original)box.append(reviewLink(original.url,"Open reviewed gallery"));
+ if(numbered&&!check.notes)box.append(node("p","seen","Photo order can change after review."));
  if(check.notes){
   const link=node("a","kitchen-source","Review all "+check.notes.count+" listing photos ↗");
   link.href=check.notes.source;link.target="_blank";link.rel="noopener noreferrer";
