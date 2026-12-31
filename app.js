@@ -1143,10 +1143,27 @@ function propertyHighlights(p){
  if(p.listing_detail_context?.cautions?.length)add("Condition","Listing reports "+p.listing_detail_context.cautions.map(x=>x.replaceAll("_"," ")).join("; "));
  return list;
 }
+const complexNames=["Washington Park","Williamsburg I","Curtis Hill","The Courtyard","Berkshire Estates","Aberdeen","Sanford Place Condominium"];
+function verifiedComplex(p){
+ const s=currentScreen(p);
+ if(!s||s.inventory_as_of!==scan||s.later_availability||p.historical||p.availability_note||
+   p.availability_review?.latest?.provider_agrees===false||!complexNames.includes(s.complex_name))return null;
+ const check=conditionCheck(p,scan);
+ return check&&!check.pending?s.complex_name:null;
+}
+function matchesListing(p,q){
+ if(matchesAddress(p,q))return true;
+ // Match a complex as a name only. Unit numbers still require the
+ // original address and cannot match other buildings in the association.
+ if(/[0-9#]/.test(q))return false;
+ const name=verifiedComplex(p);
+ return !!name&&matchesAddress({address:name,town:p.town,state:p.state},q);
+}
 function card(p,expandCheck=false){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  c.id="home-"+p.id;
- info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
+ const complex=verifiedComplex(p);
+ info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state+(complex?" · "+complex:"")));
  if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
  c.append(gallery(p));
  c.append(top);
@@ -1458,7 +1475,7 @@ function render(){
   if(cf==="unrated")return !vote;
   return !cf||cf===vote;
  }
- const matchesFilters=p=>matchesType(p,type)&&kitchenFilter(p,kf,currentVote(p,kitchenVotes),scan)&&(!q||matchesAddress(p,q));
+ const matchesFilters=p=>matchesType(p,type)&&kitchenFilter(p,kf,currentVote(p,kitchenVotes),scan)&&(!q||matchesListing(p,q));
  const filtered=active.filter(matchesFilters);
  const matchingChecks=new Set(filtered.filter(includeCheck));
  if(view==="checks"){
@@ -1509,7 +1526,7 @@ function render(){
  const more=el("more-homes");
  if(more){
    const shown=new Set(items.map(p=>p.id));
-   const others=q&&view!=="rejected"?active.filter(p=>!shown.has(p.id)&&matchesAddress(p,q)).length:0;
+   const others=q&&view!=="rejected"?active.filter(p=>!shown.has(p.id)&&matchesListing(p,q)).length:0;
    more.hidden=!others;
    more.textContent=others?"Show "+others+" more "+(others===1?"match":"matches")+" in All listings · clear filters":"";
  }
@@ -1559,8 +1576,10 @@ function updateConditionLink(){
    }
    const q=el("search").value.trim();
    if(q){
-    const hits=rows.filter(p=>matchesAddress(p,q));
-    if(hits.length===1&&conditionCheck(hits[0],scan)){
+    const hits=rows.filter(p=>matchesListing(p,q));
+    const group=complexNames.find(name=>name.toLowerCase()===q.toLowerCase());
+    if(group&&hits.some(p=>verifiedComplex(p)===group))next.set("q",group);
+    else if(hits.length===1&&conditionCheck(hits[0],scan)){
      const p=hits[0];
      next.set("q",p.address+", "+p.town+", "+p.state);
     }
