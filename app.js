@@ -234,6 +234,7 @@ function currentScreen(p){
  return s?.schema==="current-screen-v1"&&[s.score,s.modeled_weight,s.documented_weight,s.estimated_weight,s.unknown_weight,s.range_low,s.range_high].every(x=>Number.isFinite(x)&&x>=0&&x<=100)&&Math.abs(s.documented_weight+s.estimated_weight+s.unknown_weight-100)<.02?s:null;
 }
 const TOUR_TOPICS={
+ verify_hvac_and_photos:"Request unstaged room photos and the invoice and warranty for the reported heating and cooling replacement.",
  included_utilities:"Confirm heat, hot water, water and sewer are in the fee.",
  financing_return:"The previous buyer’s financing fell through. Ask about lender eligibility.",
  verify_carpet:"The latest listing reports new bedroom carpet. Check both rooms.",
@@ -262,6 +263,14 @@ function monthlyBase(p,asOf){
 }
 function tourInfo(p){
  const s=currentScreen(p),x=s?.tour_check;
+ if(x?.topic==="verify_hvac_and_photos"){
+  const d=p.listing_detail_context,c=conditionCheck(p,s.inventory_as_of);
+  return p.shortlist&&c?.unresolved&&!c.pending&&!p.availability_note&&p.availability_review?.latest?.provider_agrees===true&&
+   c.mixed&&!c.rooms.length&&d?.staging_disclosed===true&&d.identified_current_photos===0&&
+   d.matched_asking_price===p.price&&d.matched_snapshot===s.inventory_as_of&&d.source===x.source&&
+   x.observed_on===s.as_of&&x.observed_on===d.observed_on&&d.source_date===x.source_date&&
+   /^https:\/\/bmnboston\.com\/property\/\d{8}\/$/.test(x.source)?x:null;
+ }
  return x&&p.shortlist&&!p.historical&&!s.later_availability&&p.status==="Reported active"&&!hasPurchaseTerms(p)&&(x.observed_on===s.as_of||(retainedReview(s,s.inventory_as_of)&&x.observed_on===s.unit_reviewed_on))&&Object.hasOwn(TOUR_TOPICS,x.topic)&&kitchenSource(x.source)?x:null;
 }
 
