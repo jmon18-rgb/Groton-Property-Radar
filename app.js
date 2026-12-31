@@ -188,6 +188,9 @@ const CONDITION_ALERTS={
  other_assessments:"Other units reported seller-paid assessments. Request this unit’s balance.",
  septic_assessment:"Another unit reported a paid septic assessment. Verify this unit’s share.",
  common_heat_outage:"Washington Park lost heat and hot water in January 2026. Verify this building’s repairs, backup and related costs.",
+ sewer_conflict:"The listing says public sewer. The trust has a permit for on-site treatment. Confirm the connection and request the repair account report.",
+ shared_treatment:"The listing reports shared private wastewater treatment. Check service records and planned costs.",
+ private_sewer:"The listing reports private sewer. Confirm who maintains it and when it was last inspected.",
  water_order:"A water system with this complex’s name had an administrative order. The report identified no violation. Confirm the connection and follow-up."
 };
 function conditionAlerts(p,scan){
@@ -198,6 +201,10 @@ function conditionAlerts(p,scan){
     s.condition_check?.matched_asking_price!==p.price||!conditionDay(scan)||s.inventory_as_of!==scan||
     !conditionDay(s.as_of)||s.as_of<scan||("unit_reviewed_on" in s&&!retainedReview(s,scan)))return [];
  return [...new Set(a.filter(k=>typeof k==="string"&&Object.hasOwn(CONDITION_ALERTS,k)&&
+    (!["sewer_conflict","private_sewer","shared_treatment"].includes(k)||
+     (s.unit_reviewed_on==="2026-12-30"&&scan==="2026-12-30"&&s.as_of>="2026-12-31"&&p.town==="Acton"&&p.state==="MA"&&
+       ({sewer_conflict:"5beec596e1dc4079|386 Great Rd #A8|278300|670",private_sewer:"e203b48373729bb7|48 Great Rd #18|280000|458",
+         shared_treatment:"f3021c7966981388|401 Great Rd #6|399900|722"})[k]===[p.id,p.address,p.price,p.hoa].join("|"))) &&
     (k!=="outlet_covers"||(p.id==="d7cc6cdf40f35a27"&&p.address==="18 Westford Rd #20"&&p.price===350000&&
       p.visual_review?.reviewed_on==="2026-12-30"&&p.visual_review.caption_conflict===false&&p.visual_review.mixed_presentation===false&&
       p.visual_review.source==="https://www.redfin.com/MA/Ayer/18-Westford-Rd-01432/unit-20/home/11369681"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"))&&
@@ -720,6 +727,9 @@ const FOLLOW_UP={
  other_assessments:"Can you confirm this unit’s assessment balance and any upcoming projects?",
  septic_assessment:"Does this unit have a septic assessment or outstanding balance?",
  common_heat_outage:"Can you provide the records for boiler/hot-water repairs after January 2026, any remaining charges, and the plan for another outage?",
+ sewer_conflict:"Does this unit use public sewer or the trust’s treatment plant? Can I see the latest repair account report for permit 259-6?",
+ shared_treatment:"Can I see the shared wastewater system’s service records, reserve balance and planned repairs?",
+ private_sewer:"Who maintains the private sewer system, and when was it last inspected?",
  water_order:"Which water system serves this unit, and are any follow-up records available for the administrative order?"
 };
 const PERMIT_SCOPE={
@@ -1017,9 +1027,12 @@ function saleHighlight(p,asOf){
     !String(f.basis).startsWith((broad?"Broader":"Current")+" same-town/type listing-reported sale context: "+x.count+" distinct ")||
     (broad?![6,7.5].includes(f.weight):![10,15].includes(f.weight))||
     x.spread_pct>(broad?(f.weight===6?45:35):(f.weight===10?65:35)))return null;
+ const project=f.basis.includes("Same development, year, MLS size and room counts.")&&
+    !broad&&x.count===3&&p.id==="5beec596e1dc4079";
  const studio=p.listing_detail_context?.cautions?.includes?.("studio_partition_not_separate_bedroom");
  return cash(p.price/p.sqft)+" ask vs "+cash(x.median_ppsf)+" median per sq ft · "+x.count+(broad?" broader":" close")+
-   " matches · "+x.spread_pct.toFixed(1)+"% spread · unadjusted"+(studio?" · studio layout, verify bedroom count":"");
+   " matches · "+x.spread_pct.toFixed(1)+"% spread · unadjusted"+
+   (project?" · Same complex, all top floor. Verify one bath count.":"")+(studio?" · studio layout, verify bedroom count":"");
 }
 
 function propertyHighlights(p){
