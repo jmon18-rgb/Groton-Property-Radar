@@ -592,6 +592,64 @@ function systemDetails(box,p,factors){
   details.append(list);box.append(details);
  }
 }
+const FOLLOW_UP={
+ as_is:"Which known issues or nonworking appliances are included in the as-is sale?",
+ bath_count:"Does the unit have a half bath in addition to the full bath?",
+ cooking_conflict:"Is the installed stove gas or electric?",
+ historical_flood:"Can you share the current flood determination and any flood insurance requirements?",
+ complex_flood:"Has flooding affected this building, the unit or its access routes?",
+ parcel_flood:"Can you share a building-specific flood determination and any insurance requirements?",
+ other_assessments:"Can you confirm this unit’s assessment balance and any upcoming projects?",
+ septic_assessment:"Does this unit have a septic assessment or outstanding balance?",
+ water_order:"Which water system serves this unit, and are any follow-up records available for the administrative order?"
+};
+function conditionQuestions(p,check){
+ // Share only property identification and controlled questions, never votes,
+ // price limits, scores, source notes or privately entered feedback.
+ const lines=["Questions about "+p.address+", "+p.town+", "+p.state];
+ const ask=q=>lines.push("• "+q);
+ if(check.pending){
+  ask("Is this exact unit still available for sale and showings?");
+  return lines.join("\n");
+ }
+ for(const key of check.alerts)if(Object.hasOwn(FOLLOW_UP,key))ask(FOLLOW_UP[key]);
+ if(repairDisclosure(p))ask("What is the deck, patio and road fee, and can you document the seller’s payment and any remaining balance?");
+ const needed=Object.keys(ROOM_NAMES).filter(k=>!check.rooms.some(r=>r.room===k&&!r.partial&&!r.display_only&&(!check.mixed||r.method==="before")));
+ if(needed.length)ask("Can you share current, unstaged photos of these rooms in this unit — "+needed.map(k=>ROOM_NAMES[k].toLowerCase()).join(", ")+"?");
+ if(check.notes){
+  const topics={living_ceiling:"patches on the living room ceiling",bedroom_ceiling:"bedroom ceiling finish",heating_cabinet:"discoloration on the heating cabinet",panel_cover:"spotting on the electrical panel cover"};
+  for(const [key,frames] of check.notes.entries)ask("Can you clarify the "+topics[key]+" in "+(frames.length===1?"photo ":"photos ")+frames.join(", ")+" and whether repairs were made?");
+ }
+ else{
+  const concerns=check.rooms.filter(r=>!r.partial&&!r.display_only&&["repair_concern","cosmetic_wear"].includes(r.appearance));
+  if(concerns.length)ask("Is any work needed in the "+concerns.map(r=>ROOM_NAMES[r.room].toLowerCase()).join(" or ")+"?");
+ }
+ const systems=[];
+ if(!check.factors.has("heating_condition"))systems.push("heating system");
+ if(!check.factors.has("hot_water_condition"))systems.push("water heater");
+ if(systems.length)ask("Can you share installation and service records for the "+systems.join(" and ")+"?");
+ if(tourInfo(p)?.topic==="verify_hvac_and_photos")ask("Can you share the invoice and warranty for the heating and cooling replacement?");
+ if(p.type!=="House"&&!repairDisclosure(p)&&!check.alerts.some(k=>k.endsWith("assessment")||k.endsWith("assessments")))
+  ask("Are there planned shared repairs, special assessments or outstanding fees for this unit?");
+ ask("Are any repairs, leaks or equipment problems still unresolved?");
+ return lines.join("\n");
+}
+function questionControl(p,check){
+ const group=node("div","condition-questions"),text=conditionQuestions(p,check);
+ const message=node("span","seen");message.setAttribute("role","status");
+ const area=node("textarea");area.hidden=true;area.readOnly=true;area.rows=6;
+ area.setAttribute("aria-label","Questions for "+p.address);
+ const copy=action("Copy questions for the agent","secondary",async()=>{
+  try{
+   await navigator.clipboard.writeText(text);
+   area.hidden=true;message.textContent="Copied. Nothing was sent.";
+  }catch{
+   area.hidden=false;area.value=text;area.focus();area.select();
+   message.textContent="Select and copy these questions.";
+  }
+ });
+ group.append(copy,message,area);return group;
+}
 function conditionCard(p){
  const check=conditionCheck(p,scan);
  if(!check)return null;
@@ -641,6 +699,7 @@ function conditionCard(p){
  const historical=[...factors.values()].filter(f=>/^Prior exact-unit listing for the \d{4}-\d{2}-\d{2} sale reported /.test(f.basis));
  for(const f of historical)box.append(node("p","check-warn",CONDITION_PARTS[f.id]+" — "+f.basis));
  systemDetails(box,p,factors);
+ box.append(questionControl(p,check));
  box.append(node("p","seen","Photos show visible finishes only. Confirm equipment operation, hidden damage and any shared repairs in person and with records."));
  const label=node("label","condition-label","My assessment"),select=node("select");select.setAttribute("aria-label","My condition assessment for "+p.address);
  for(const [v,txt] of Object.entries({"":"No assessment",...CONDITION_OPTIONS})){const option=node("option","",txt);option.value=v;select.append(option);}
@@ -939,7 +998,15 @@ function card(p){
  if(sc.alternate_report){const a=node("a","kitchen-source","District plan reports "+sc.alternate_report.rate+"% ↗");a.href=sc.alternate_report.source;a.target="_blank";a.rel="noopener noreferrer";school.append(node("p","association-warning","Separate district report differs. Reconcile definition before using either figure."),a);}
  school.append(node("p","seen",secondary?"Secondary summary; not cross-state comparable; no historical score points. Verify district and assignment.":"Standard rate is a provisional preference proxy; adjusted rate is descriptive. Verify assignment. Neither predicts appreciation."));const link=node("a","kitchen-source",secondary?"Secondary district summary ↗":"Official district report ↗");link.href=sc.source;link.target="_blank";link.rel="noopener noreferrer";school.append(link);body.append(school);}
 
- const tags=node("div","tagrow");if(p.shortlist&&view==="all")tags.append(tag("Shortlist","good"));tags.append(tag(p.condition,["ready","cosmetic"].includes(p.condition_key)?"good":p.condition_key==="project"?"risk":"warn"),tag(p.status,p.status==="Reported active"?"":"warn"));if(p.historical)tags.append(tag("Not in latest scan","warn"));c.append(tags);
+ const tags=node("div","tagrow");
+ if(p.shortlist&&view==="all")tags.append(tag("Shortlist","good"));
+ const visible=visibleCondition(p,conditionCheck(p,scan));
+ const badge=visible?tag(visible.label,visible.key==="maintained"?"good":visible.key==="repairs"?"risk":"warn"):
+  tag(p.photo_warning?"Verify actual unit photos":p.condition_key==="project"?"Project · condition ungraded":"Condition ungraded","warn");
+ badge.setAttribute("data-condition-status",visible?.key||"ungraded");
+ tags.append(badge,tag(p.status,p.status==="Reported active"?"":"warn"));
+ if(p.historical)tags.append(tag("Not in latest scan","warn"));
+ c.append(tags);
  const current=currentScreen(p);
  if(current){
    const later=current.later_availability;
@@ -1041,7 +1108,7 @@ function render(){
   el("photo-results").textContent=results.maintained+" look maintained · "+results.wear+" show wear · "+results.repairs+" with possible repairs · "+results.verify+" need more checks";
   const four=checks.filter(c=>c.usable===4).length;
   const some=checks.filter(c=>c.usable>0).length;
-  el("condition-results").textContent=checks.length+" scored · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe the photos only.";
+  el("condition-results").textContent=checks.length+" checked · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe photos only. No inspection is implied.";
  }
  el("checkcount").textContent=filtered.filter(includeCheck).length;
  el("reviewcount").textContent=filtered.filter(needsConditionReview).length;
