@@ -372,7 +372,16 @@ function conditionChecksum(s){
  for(let i=0;i<raw.length;i++)crc=(crc>>>8)^crcTable[(crc^raw.charCodeAt(i))&255];
  return ((~crc)>>>0).toString(16).padStart(8,"0");
 }
+// A synchronous draw reads one immutable inventory snapshot. Validate each
+// property once for that draw, including sort comparisons and nested cards.
+// Outside a draw (e.g. copy or save) always recheck the actual input.
+let drawingScreens=null;
 function currentScreen(p){
+ if(!drawingScreens||!p||typeof p!=="object")return validateScreen(p);
+ if(!drawingScreens.has(p))drawingScreens.set(p,validateScreen(p));
+ return drawingScreens.get(p);
+}
+function validateScreen(p){
  const s=p?.current_screen;
  // Suppress a mismatched report everywhere, including saved verdicts and
  // summary badges. Equal asking prices are common, even in the same town.
@@ -1489,6 +1498,12 @@ function showUnmatched(q,type,kf,cf){
  return !box.hidden;
 }
 function render(){
+ const prior=drawingScreens;
+ drawingScreens=new WeakMap();
+ try{return drawInventory();}
+ finally{drawingScreens=prior;}
+}
+function drawInventory(){
  const active=rows.filter(p=>!feedback.has(p.id));
  const watch=watchRows.filter(p=>!feedback.has(p.id));
  const negotiations=[...active.filter(p=>p.negotiation_context?.flags?.length),...watch];
