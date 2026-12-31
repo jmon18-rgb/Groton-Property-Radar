@@ -279,6 +279,27 @@ function monthlyBase(p,asOf){
  if(!taxes.length||taxes.some(t=>!Number.isFinite(t.annual_tax)||t.annual_tax<=0||!Number.isInteger(t.tax_year)||t.tax_year<year-1||t.tax_year>year||t.tax_year!==taxes[0].tax_year||Math.abs(t.annual_tax-taxes[0].annual_tax)>1))return null;
  return {total:p.hoa+taxes[0].annual_tax/12,year:taxes[0].tax_year,tax:taxes[0].annual_tax/12};
 }
+// Explain why an otherwise-active comparison is withheld, without converting
+// partial or older claims into a comparable subtotal or a score.
+function monthlyEvidence(p,asOf){
+ const year=Number(asOf?.slice(0,4)),s=currentScreen(p);
+ if(!s||s.inventory_as_of!==asOf||p.historical||p.status!=="Reported active"||hasPurchaseTerms(p)||s.later_availability||p.availability_note||p.availability_review?.latest?.provider_agrees===false||!Number.isInteger(year)||year<2000)return {state:"held"};
+ const extra=p.ownership_later_evidence;
+ if(extra&&(extra.after_snapshot!==true||extra.matched_snapshot!==asOf||extra.matched_asking_price!==p.price||Date.parse(extra.observed_on)-Date.parse(asOf)!==86400000))return {state:"held"};
+ const claims=[p.ownership_evidence,extra].filter(Boolean);
+ if(claims.some(e=>["conflicting","stale_conflict","prior_source_differs"].includes(e.fee_state)||e.additional_fee_claims?.length||e.alternate_fee_claim!=null||e.listing_fee_monthly!=null&&(!Number.isFinite(e.listing_fee_monthly)||!Number.isFinite(p.hoa)||Math.abs(e.listing_fee_monthly-p.hoa)>=1)))return {state:"fee_conflict"};
+ if(claims.some(e=>["conflicting","anomaly"].includes(e.tax_state)||e.anomalous_tax_claim!=null))return {state:"tax_conflict"};
+ const dues=Number.isFinite(p.hoa)&&p.hoa>0&&claims.some(e=>e.fee_state==="corroborated"&&Number.isFinite(e.listing_fee_monthly)&&Math.abs(e.listing_fee_monthly-p.hoa)<1)?p.hoa:null;
+ const validTax=e=>Number.isFinite(e.annual_tax)&&e.annual_tax>0&&Number.isInteger(e.tax_year)&&e.tax_year>=year-1&&e.tax_year<=year;
+ const taxes=claims.filter(e=>e.tax_state==="documented"&&validTax(e));
+ const h=p.heating_context,ageDays=(Date.parse(asOf)-Date.parse(h?.observed_on))/86400000;
+ // Older heating context contains a reported annual tax, not a current bill.
+ // Show only a separately labeled claim with exact exported identity and link.
+ if(h&&typeof p.id==="string"&&p.id&&typeof p.url==="string"&&p.url&&h.property_id===p.id&&h.listing_url===p.url&&Number.isInteger(ageDays)&&ageDays>=0&&ageDays<=7&&validTax(h))taxes.push(h);
+ if(taxes.some(t=>t.tax_year!==taxes[0].tax_year||Math.abs(t.annual_tax-taxes[0].annual_tax)>1))return {state:"tax_conflict"};
+ const tax=taxes[0];
+ return {state:"partial",dues,tax:tax?tax.annual_tax/12:null,year:tax?.tax_year??null,older:tax===h&&ageDays>0,observed:tax?.observed_on??null};
+}
 function tourInfo(p){
  const s=currentScreen(p),x=s?.tour_check;
  if(x?.topic==="verify_hvac_and_photos"){
@@ -424,7 +445,7 @@ function matchesType(p,type){
   ||(type==="House"&&p.classification_review?.parallel_class==="single_family")
   ||(Array.isArray(p.other_types)&&p.other_types.includes(type));
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
+if(typeof module!=="undefined"&&module.exports)module.exports={matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,monthlyEvidence,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -756,7 +777,18 @@ function tourPreview(p){
   const own=p.ownership_later_evidence||p.ownership_evidence;
   if(Number.isFinite(own?.alternate_fee_claim)&&Number.isFinite(p.hoa)&&Math.abs(own.alternate_fee_claim-p.hoa)>=1)
     box.append(node("strong","association-warning","Verify dues · "+cash(p.hoa)+" vs "+cash(own.alternate_fee_claim)+"/mo reported"));
-  else box.append(node("div","seen",p.type==="House"?"Check taxes and any shared costs separately.":"HOA + tax subtotal unavailable. Verify both amounts."));
+  else{
+   const detail=monthlyEvidence(p,scan);
+   if(detail.state==="fee_conflict")box.append(node("div","association-warning","Dues or additional charges disagree. Confirm association costs; subtotal withheld."));
+   else if(detail.state==="tax_conflict")box.append(node("div","association-warning","Tax claims disagree or are anomalous. Confirm the current tax bill; subtotal withheld."));
+   else if(detail.state==="partial"&&(detail.dues!=null||detail.tax!=null)){
+    const parts=[];
+    if(detail.dues!=null)parts.push(cash(detail.dues)+"/mo dues corroborated");
+    if(detail.tax!=null)parts.push(cash(detail.tax)+"/mo reported tax ("+detail.year+(detail.older?", reviewed "+fmtDate(detail.observed):"")+")");
+    const check=detail.dues==null?"Confirm dues.":detail.tax==null?"Confirm the current tax bill.":"Confirm both against current bills.";
+    box.append(node("div","seen",parts.join(" · ")+". Subtotal withheld. "+check));
+   }else box.append(node("div","seen",p.type==="House"?"Check taxes and any shared costs separately.":"HOA + tax subtotal unavailable. Verify both amounts."));
+  }
  }
  if(x){
   const check=node("p","tour-check");check.append(node("strong","","Before touring · "),node("span","",TOUR_TOPICS[x.topic]));
