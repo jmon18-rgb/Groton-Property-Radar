@@ -171,6 +171,7 @@ const CONDITION_ALERTS={
  as_is:"The listing reports an as-is sale. Confirm which repairs and appliances you would take on.",
  bed_count:"The listing gives conflicting bedroom counts. Verify the legal count and ask for permits.",
  title_rights:"Confirm the ownership type and which spaces you have the exclusive right to use.",
+ rental_ad:"Also advertised for rent. Confirm sale availability and vacant delivery.",
  sale_contingency:"The seller reports that the sale depends on finding replacement housing. Confirm the timing.",
  bath_count:"The listing describes one bath but also reports 1½. Confirm the half bath.",
  cooking_conflict:"The listing sources disagree on stove fuel. Verify the installed range.",
@@ -626,6 +627,7 @@ const FOLLOW_UP={
  as_is:"Which known issues or nonworking appliances are included in the as-is sale?",
  bed_count:"How many legal bedrooms are there, and can you share permits or other records confirming the count?",
  title_rights:"What form of ownership is offered, and which areas does the deed reserve for this unit’s exclusive use?",
+ rental_ad:"Has anyone signed a lease, and can you confirm the unit will be vacant at closing?",
  sale_contingency:"Is the sale still contingent on the seller finding replacement housing, and what deadlines apply?",
  bath_count:"Does the unit have a half bath in addition to the full bath?",
  cooking_conflict:"Is the installed stove gas or electric?",
@@ -672,6 +674,8 @@ function conditionQuestions(p,check){
  for(const key of check.alerts)if(Object.hasOwn(FOLLOW_UP,key))ask(FOLLOW_UP[key]);
  const work=permitWork(p);
  if(work)ask("Can you share the final inspections or closeout records for the permitted work covering "+work+"?");
+ if(check.factors.get("electrical_condition")?.basis?.startsWith("Prior exact-unit listing for the "))
+  ask("Can you share the scope and date of the previous electrical work and any final inspection records?");
  if([...check.factors.values()].some(sellerHistory))
   ask("Can you document when the furnace, water heater and windows were replaced and share any warranties?");
  const kitchen=kitchenDisplay(p,scan);
