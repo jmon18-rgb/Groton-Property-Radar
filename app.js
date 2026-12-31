@@ -978,7 +978,7 @@ function propertyHighlights(p){
  if(p.listing_detail_context?.cautions?.length)add("Condition","Listing reports "+p.listing_detail_context.cautions.map(x=>x.replaceAll("_"," ")).join("; "));
  return list;
 }
-function card(p){
+function card(p,expandCheck=false){
  const c=node("article","card"),top=node("div","cardtop"),info=node("div"),rejected=feedback.get(p.id);
  c.id="home-"+p.id;
  info.append(node("div","price",cash(p.price)),node("h2","address",p.address),node("div","town",p.town+", "+p.state));
@@ -988,7 +988,7 @@ function card(p){
  if(p.listing_detail_context?.staging_disclosed)c.append(node("p","association-warning","Listing discloses staging. Use identified before views and verify the finishes in person."));
  if(p.visual_review?.mixed_presentation)c.append(node("p","association-warning",p.visual_review.presentation_basis==="visual_pair_review"?"This gallery shows different setups. Use the original views when identified and verify finishes in person.":"Staging or alternate views flagged. Check the original photos for current condition."));
  const facts=node("div","facts"),alerts=conditionAlerts(p,scan);
- for(const f of [p.classification_review?"Condo · townhouse style":p.type,alerts.includes("bed_count")?"Bedroom count disputed":p.listing_detail_context?.cautions?.includes("studio_partition_not_separate_bedroom")?(p.beds!=null?"Provider "+p.beds+" bd; studio partition reported":"Studio-style partition reported"):p.beds!=null?p.beds+" bd":null,alerts.includes("bath_count")?"Bath count disputed":p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(tourPreview(p));const panel=conditionCard(p);if(panel)c.append(panel);const research=node("details","property-research"),body=node("div","research-body");research.append(node("summary","","Property research & sources"),body);body.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)body.append(vr);const ec=evidenceCard(p);if(ec)body.append(ec);
+ for(const f of [p.classification_review?"Condo · townhouse style":p.type,alerts.includes("bed_count")?"Bedroom count disputed":p.listing_detail_context?.cautions?.includes("studio_partition_not_separate_bedroom")?(p.beds!=null?"Provider "+p.beds+" bd; studio partition reported":"Studio-style partition reported"):p.beds!=null?p.beds+" bd":null,alerts.includes("bath_count")?"Bath count disputed":p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(tourPreview(p));const panel=conditionCard(p);if(panel){panel.open=expandCheck;c.append(panel);}const research=node("details","property-research"),body=node("div","research-body");research.append(node("summary","","Property research & sources"),body);body.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)body.append(vr);const ec=evidenceCard(p);if(ec)body.append(ec);
  
  const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.after_snapshot)audit.append(node("p","seen","Claim reviewed "+ca.observed_on+" after the inventory snapshot; context only."));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);body.append(audit);}
  const ld=p.listing_detail_context;if(ld){
@@ -1250,7 +1250,7 @@ function render(){
     const result=visibleCondition(home,conditionCheck(home,scan));
     if(result)results[result.key]++;
   }
-  el("photo-results").textContent=results.maintained+" look maintained · "+results.wear+" show wear · "+results.repairs+" with possible repairs · "+results.verify+" need more checks";
+  el("photo-results").textContent=results.maintained+(results.maintained===1?" looks":" look")+" maintained · "+results.wear+(results.wear===1?" shows":" show")+" wear · "+results.repairs+" with possible repairs · "+results.verify+(results.verify===1?" needs":" need")+" more checks";
   const four=checks.filter(c=>c.usable===4).length;
   const some=checks.filter(c=>c.usable>0).length;
   el("condition-results").textContent=checks.length+" checked · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe photos only. No inspection is implied.";
@@ -1288,8 +1288,9 @@ function render(){
    more.hidden=!others;
    more.textContent=others?"Show "+others+" more "+(others===1?"match":"matches")+" in All listings · clear filters":"";
  }
+ if(view==="checks"&&items.length===1&&q)el("viewnote").textContent="Condition check open below. Clear the search to see other homes.";
  if(!items.length)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":view==="rejected"?"No hidden properties match these filters.":"No properties match these filters."));
- else for(const p of items)list.append(card(p));
+ else for(const p of items)list.append(card(p,view==="checks"&&items.length===1&&!!q));
 }
 el("feedback-form").addEventListener("submit",event=>{
  event.preventDefault();if(!editing)return;
@@ -1309,11 +1310,35 @@ el("copy-feedback").addEventListener("click",async()=>{
  try{await navigator.clipboard.writeText(value);el("notice").textContent="Feedback copied. Paste it into the property research chat when you want to review scoring.";area.hidden=true;}
  catch{area.hidden=false;area.value=value;area.focus();area.select();el("notice").textContent="Select and copy the feedback text below.";}
 });
+// Keep public condition links attached to the current unit. Never serialize
+// free-form input, local filters, assessments, private feedback or a fragment.
+// Match against the full public roster so private hidden rows cannot disambiguate.
+function updateConditionLink(){
+ if(typeof history==="undefined"||typeof location==="undefined"||typeof URLSearchParams==="undefined")return;
+ try{
+  const params=new URLSearchParams(location.search);
+  if(location.hash||[...params.keys()].some(k=>!["view","q"].includes(k)))return;
+  const next=new URLSearchParams();
+  if(view==="checks"){
+   next.set("view","checks");
+   const q=el("search").value.trim();
+   if(q){
+    const hits=rows.filter(p=>matchesAddress(p,q));
+    if(hits.length===1&&conditionCheck(hits[0],scan)){
+     const p=hits[0];
+     next.set("q",p.address+", "+p.town+", "+p.state);
+    }
+   }
+  }else if(!params.has("q")&&params.get("view")!=="checks")return;
+  const path=location.pathname+(next.toString()?"?"+next:"");
+  if(path!==location.pathname+location.search)history.replaceState(null,"",path);
+ }catch{} // Storage and URL restrictions never break local search.
+}
 function selectView(name){
  view=name;
  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===name)));
  el("feedback-export").hidden=true;
- render();
+ render();updateConditionLink();
 }
 document.querySelectorAll("[data-view]").forEach(btn=>btn.addEventListener("click",()=>selectView(btn.dataset.view)));
 el("more-homes")?.addEventListener("click",()=>{
@@ -1329,7 +1354,8 @@ if(typeof location!=="undefined"&&typeof URLSearchParams!=="undefined"){
  const q=params.get("q");
  if(q)el("search").value=q.slice(0,160);
 }
-["search","type","sort","kitchen-filter","condition-filter"].forEach(id=>el(id).addEventListener(id==="search"?"input":"change",render));
+el("search").addEventListener("input",()=>{render();updateConditionLink();});
+["type","sort","kitchen-filter","condition-filter"].forEach(id=>el(id).addEventListener("change",render));
 try{
  const fragment=typeof location!=="undefined"?location.hash:"";
  if(fragment.startsWith("#photos=")){
