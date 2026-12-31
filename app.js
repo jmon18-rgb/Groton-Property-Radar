@@ -168,7 +168,10 @@ function conditionDay(day){
  return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
 }
 const CONDITION_ALERTS={
- as_is:"Sold as-is. Confirm which repairs and appliances you would take on.",
+ as_is:"The listing reports an as-is sale. Confirm which repairs and appliances you would take on.",
+ bed_count:"The listing gives conflicting bedroom counts. Verify the legal count and ask for permits.",
+ title_rights:"Confirm the ownership type and which spaces you have the exclusive right to use.",
+ sale_contingency:"The seller reports that the sale depends on finding replacement housing. Confirm the timing.",
  bath_count:"The listing describes one bath but also reports 1½. Confirm the half bath.",
  cooking_conflict:"The listing sources disagree on stove fuel. Verify the installed range.",
  historical_flood:"An older assessor card flags flood risk. Confirm the current building map and insurance.",
@@ -178,9 +181,13 @@ const CONDITION_ALERTS={
  septic_assessment:"Another unit reported a paid septic assessment. Verify this unit’s share.",
  water_order:"A water system with this complex’s name had an administrative order. The report identified no violation. Confirm the connection and follow-up."
 };
-function conditionAlerts(p){
+function conditionAlerts(p,scan){
  const s=currentScreen(p),a=s?.condition_alerts;
- if(!Array.isArray(a)||s.later_availability||p.historical||s.condition_check?.matched_asking_price!==p.price)return [];
+ // Use only the current export’s controlled disclosure codes. Earlier notes
+ // are background and cannot independently trigger an alert or a question.
+ if(!Array.isArray(a)||s.later_availability||p.historical||p.status!=="Reported active"||p.link_kind!=="Matched listing"||
+    s.condition_check?.matched_asking_price!==p.price||!conditionDay(scan)||s.inventory_as_of!==scan||
+    !conditionDay(s.as_of)||s.as_of<scan||("unit_reviewed_on" in s&&!retainedReview(s,scan)))return [];
  return [...new Set(a.filter(k=>typeof k==="string"&&Object.hasOwn(CONDITION_ALERTS,k)))];
 }
 function conditionCheck(p,scan){
@@ -203,7 +210,7 @@ function conditionCheck(p,scan){
   seen.add(r.room);rooms.push(r);
  }
  const factors=new Map(s.factors.filter(f=>f&&Object.hasOwn(CONDITION_PARTS,f.id)&&Number.isFinite(f.rating)&&Number.isFinite(f.weight)&&f.weight>0).map(f=>[f.id,f]));
- const alerts=conditionAlerts(p);
+ const alerts=conditionAlerts(p,scan);
  const caution=alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usable=rooms.filter(r=>!r.partial&&!r.display_only).length;
  return {rooms,factors,caution,alerts,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
@@ -615,6 +622,9 @@ function systemDetails(box,p,factors){
 }
 const FOLLOW_UP={
  as_is:"Which known issues or nonworking appliances are included in the as-is sale?",
+ bed_count:"How many legal bedrooms are there, and can you share permits or other records confirming the count?",
+ title_rights:"What form of ownership is offered, and which areas does the deed reserve for this unit’s exclusive use?",
+ sale_contingency:"Is the sale still contingent on the seller finding replacement housing, and what deadlines apply?",
  bath_count:"Does the unit have a half bath in addition to the full bath?",
  cooking_conflict:"Is the installed stove gas or electric?",
  historical_flood:"Can you share the current flood determination and any flood insurance requirements?",
@@ -796,10 +806,12 @@ function tourPreview(p){
   a.href=x.source;a.target="_blank";a.rel="noopener noreferrer";
   box.append(check,a,node("div","seen","Source updated "+fmtDate(x.source_date)+". Confirm showings."));
  }
- const caution=p.component_audit?.caution;
- if(caution&&(!x||currentDisclosure(p,p.component_audit))&&(!x||caution!==TOUR_TOPICS[x.topic]))box.append(node("p","tour-check",caution));
- for(const key of conditionAlerts(p)){
-  if(key==="as_is"&&/as-is/i.test(caution||""))continue;
+ const alerts=conditionAlerts(p,scan);
+ const caution=currentDisclosure(p,p.component_audit)&&p.component_audit.caution;
+ if(caution&&(!x||caution!==TOUR_TOPICS[x.topic])&&!alerts.some(k=>k==="bed_count"||k==="sale_contingency"))
+  box.append(node("p","tour-check",caution));
+ for(const key of alerts){
+  if(key==="as_is"&&x?.topic==="as_is")continue;
   const warning=node("p","association-warning",CONDITION_ALERTS[key]);
   warning.setAttribute("data-condition-alert",key);box.append(warning);
  }
@@ -874,8 +886,8 @@ function card(p){
  c.append(top);
  if(p.listing_detail_context?.staging_disclosed)c.append(node("p","association-warning","Listing discloses staging. Use identified before views and verify the finishes in person."));
  if(p.visual_review?.mixed_presentation)c.append(node("p","association-warning",p.visual_review.presentation_basis==="visual_pair_review"?"This gallery shows different setups. Use the original views when identified and verify finishes in person.":"Staging or alternate views flagged. Check the original photos for current condition."));
- const facts=node("div","facts");
- for(const f of [p.classification_review?"Condo · townhouse style":p.type,p.listing_detail_context?.cautions?.includes("studio_partition_not_separate_bedroom")?(p.beds!=null?"Provider "+p.beds+" bd; studio partition reported":"Studio-style partition reported"):p.beds!=null?p.beds+" bd":null,conditionAlerts(p).includes("bath_count")?"Bath count disputed":p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(tourPreview(p));const panel=conditionCard(p);if(panel)c.append(panel);const research=node("details","property-research"),body=node("div","research-body");research.append(node("summary","","Property research & sources"),body);body.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)body.append(vr);const ec=evidenceCard(p);if(ec)body.append(ec);
+ const facts=node("div","facts"),alerts=conditionAlerts(p,scan);
+ for(const f of [p.classification_review?"Condo · townhouse style":p.type,alerts.includes("bed_count")?"Bedroom count disputed":p.listing_detail_context?.cautions?.includes("studio_partition_not_separate_bedroom")?(p.beds!=null?"Provider "+p.beds+" bd; studio partition reported":"Studio-style partition reported"):p.beds!=null?p.beds+" bd":null,alerts.includes("bath_count")?"Bath count disputed":p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(tourPreview(p));const panel=conditionCard(p);if(panel)c.append(panel);const research=node("details","property-research"),body=node("div","research-body");research.append(node("summary","","Property research & sources"),body);body.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)body.append(vr);const ec=evidenceCard(p);if(ec)body.append(ec);
  
  const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.after_snapshot)audit.append(node("p","seen","Claim reviewed "+ca.observed_on+" after the inventory snapshot; context only."));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);body.append(audit);}
  const ld=p.listing_detail_context;if(ld){
@@ -885,8 +897,8 @@ function card(p){
   if(ld.stale_source){box.append(node("p","association-warning","Source display is older than the current-evidence window. Historical context only — not counted in current condition or lifestyle coverage and not used for scoring."));}
   if(ld.cautions?.length){for(const k of ld.cautions)if(cautions[k])box.append(node("p","association-warning",cautions[k]));}
   for(const [k,value] of Object.entries(ld.components||{}))box.append(node("p","",(names[k]||k)+": "+value));
-  if(conditionAlerts(p).includes("cooking_conflict"))box.append(node("p","association-warning",CONDITION_ALERTS.cooking_conflict));
-  for(const [k,value] of Object.entries(ld.facts||{}))if(k!=="cooking"||!conditionAlerts(p).includes("cooking_conflict"))box.append(node("p","",(names[k]||k)+": "+value.replaceAll("_"," ")));
+  if(alerts.includes("cooking_conflict"))box.append(node("p","association-warning",CONDITION_ALERTS.cooking_conflict));
+  for(const [k,value] of Object.entries(ld.facts||{}))if(k!=="cooking"||!alerts.includes("cooking_conflict"))box.append(node("p","",(names[k]||k)+": "+value.replaceAll("_"," ")));
   if(ld.note)box.append(node("p","seen",ld.note));
   box.append(node("p","seen","Reviewed "+fmtDate(ld.observed_on)+"; source display date "+fmtDate(ld.source_date)+". Listing claims may inform the current estimate. Confirm room fit and equipment condition in person."));
   const a=node("a","kitchen-source","Dated listing source ↗");a.href=ld.source;a.target="_blank";a.rel="noopener noreferrer";box.append(a);
