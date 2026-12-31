@@ -173,7 +173,16 @@ function reviewPage(ref,method){
 function conditionDay(day){
  return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
 }
+const WASHINGTON_RULES="https://washingtonparkandover.com/images/2004_Condo_Rules_and_Regulations.pdf";
+const WASHINGTON_MATCH={
+ washington_resale:"1aa8f8c68813a653|90 Washington Park Dr #1|280000|432|500",
+ washington_deck:"2dcd32abbd362b0b|30A Washington Park Dr #3|314500|783|960",
+ washington_balcony:"529fca9e7f49e085|257 N Main St #8|349900|933|1000"
+};
 const CONDITION_ALERTS={
+ washington_resale:"The listing allows pets, but archived rules prohibit them. Confirm in writing. The unit sold for $205,000 in July 2026. Verify the advertised renovations.",
+ washington_deck:"The listing says no pets. Archived rules limit gas grills to ground-floor patios. Confirm current rules for this top-floor deck.",
+ washington_balcony:"Archived rules limit gas grills to ground-floor patios. Confirm current balcony and pet restrictions.",
  outlet_covers:"Some outlet covers may be missing in the listing photos. Check them in person.",
  seller_credit:"The seller advertises a $10,000 credit for appliances, flooring or closing costs. Confirm the terms. The asking price is unchanged.",
  seller_license:"The sellers report that closing depends on their receipt of a license to sell. Confirm timing.",
@@ -210,6 +219,9 @@ function conditionAlerts(p,scan){
     s.condition_check?.matched_asking_price!==p.price||!conditionDay(scan)||s.inventory_as_of!==scan||
     !conditionDay(s.as_of)||s.as_of<scan||("unit_reviewed_on" in s&&!retainedReview(s,scan)))return [];
  return [...new Set(a.filter(k=>typeof k==="string"&&Object.hasOwn(CONDITION_ALERTS,k)&&
+    (!Object.hasOwn(WASHINGTON_MATCH,k)||(s.unit_reviewed_on==="2026-12-30"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"&&
+      p.town==="Andover"&&p.state==="MA"&&p.type==="Condo"&&
+      WASHINGTON_MATCH[k]===[p.id,p.address,p.price,p.hoa,p.sqft].join("|")))&&
     (!["sewer_conflict","private_sewer","shared_treatment"].includes(k)||
      (s.unit_reviewed_on==="2026-12-30"&&scan>="2026-12-30"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"&&p.town==="Acton"&&p.state==="MA"&&
        ({sewer_conflict:"5beec596e1dc4079|386 Great Rd #A8|278300|670",private_sewer:"e203b48373729bb7|48 Great Rd #18|280000|458",
@@ -750,6 +762,9 @@ function componentReports(p,fields){
  return reports;
 }
 const FOLLOW_UP={
+ washington_resale:"Can you confirm the pet policy in writing and provide invoices, permits and final sign-offs for work since the July 2026 sale?",
+ washington_deck:"Are pets or gas grills allowed under the current rules for this unit and its top-floor deck?",
+ washington_balcony:"Can you confirm the current pet policy and permitted uses of the balcony?",
  outlet_covers:"Can you confirm whether outlet covers are in place and send a current photo?",
  seller_credit:"Is the $10,000 credit still offered, what can it cover, and can you share the terms in writing?",
  seller_license:"Have the sellers received the license to sell, and could that affect the closing date?",
@@ -811,6 +826,8 @@ function conditionQuestions(p,check){
   return lines.join("\n");
  }
  for(const key of check.alerts)if(Object.hasOwn(FOLLOW_UP,key))ask(FOLLOW_UP[key]);
+ if(check.alerts.some(key=>Object.hasOwn(WASHINGTON_MATCH,key)))
+  ask("Can you provide the current condo rules, including in-unit laundry and who pays for window, slider and wall AC repairs?");
  const work=permitWork(p);
  if(work)ask("Can you share the final inspections or closeout records for the permitted work covering "+work+"?");
  if(check.factors.get("electrical_condition")?.basis?.startsWith("Prior exact-unit listing for the "))
@@ -930,6 +947,11 @@ function conditionCard(p){
   for(const [topic,frames] of check.notes.entries)cues.append(node("li","check-warn",(frames.length>1?"Photos ":"Photo ")+frames.join(", ")+" · "+PHOTO_TOPICS[topic]));
   box.append(link,cues,node("p","seen","Photo numbers follow the gallery at review. Verify the cause and repair scope in person."));
  }
+ if(check.alerts.some(key=>Object.hasOwn(WASHINGTON_MATCH,key))){
+  const rules=node("p","check-warn","Archived rules assigned window, sliding door and wall AC repairs to owners and prohibited in-unit laundry. Confirm current terms. ");
+  rules.append(reviewLink(WASHINGTON_RULES,"Archived condo rules"));
+  box.append(rules);
+ }
  const flagged=[...factors.values()].filter(f=>f.id!=="association_structural"&&f.rating<=45).map(f=>CONDITION_PARTS[f.id]);
  if(flagged.length)box.append(node("p","check-warn","Check in person — "+flagged.join(", ")+". See the scoring details for the source and scope."));
  if(repairDisclosure(p))box.append(node("p","check-warn","The seller says they’ll pay the deck, patio and road repair fee at closing. Confirm the amount and get proof of payment."));
@@ -1023,6 +1045,8 @@ function tourPreview(p){
  for(const key of alerts){
   if(key==="as_is"&&x?.topic==="as_is")continue;
   const warning=node("p","association-warning",CONDITION_ALERTS[key]);
+  if(key==="washington_resale")warning.append(reviewLink("https://www.homes.com/property/90-washington-park-dr-andover-ma-unit-1/hx67n2djsnsx8/"," Listing and sale history"));
+  if(key==="washington_deck")warning.append(reviewLink("https://jacobrealty.com/andover-ma/andover-73601397/"," Unit listing"));
   if(key==="seller_credit")warning.append(reviewLink(p.url," Credit terms"));
   if(key==="outlet_covers")warning.append(reviewLink(p.visual_review.source," Listing photos"));
   if(key==="seller_license"&&p.id==="e295ab672e511463"&&p.price===374900)
