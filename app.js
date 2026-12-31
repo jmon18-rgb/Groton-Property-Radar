@@ -202,7 +202,7 @@ function conditionAlerts(p,scan){
     !conditionDay(s.as_of)||s.as_of<scan||("unit_reviewed_on" in s&&!retainedReview(s,scan)))return [];
  return [...new Set(a.filter(k=>typeof k==="string"&&Object.hasOwn(CONDITION_ALERTS,k)&&
     (!["sewer_conflict","private_sewer","shared_treatment"].includes(k)||
-     (s.unit_reviewed_on==="2026-12-30"&&scan==="2026-12-30"&&s.as_of>="2026-12-31"&&p.town==="Acton"&&p.state==="MA"&&
+     (s.unit_reviewed_on==="2026-12-30"&&scan>="2026-12-30"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"&&p.town==="Acton"&&p.state==="MA"&&
        ({sewer_conflict:"5beec596e1dc4079|386 Great Rd #A8|278300|670",private_sewer:"e203b48373729bb7|48 Great Rd #18|280000|458",
          shared_treatment:"f3021c7966981388|401 Great Rd #6|399900|722"})[k]===[p.id,p.address,p.price,p.hoa].join("|"))) &&
     (k!=="outlet_covers"||(p.id==="d7cc6cdf40f35a27"&&p.address==="18 Westford Rd #20"&&p.price===350000&&
@@ -361,7 +361,9 @@ function tourInfo(p){
   return p.shortlist&&c?.unresolved&&!c.pending&&!p.availability_note&&p.availability_review?.latest?.provider_agrees===true&&
    c.mixed&&!c.rooms.length&&d?.staging_disclosed===true&&d.identified_current_photos===0&&
    d.matched_asking_price===p.price&&d.matched_snapshot===s.inventory_as_of&&d.source===x.source&&
-   x.observed_on===s.as_of&&x.observed_on===d.observed_on&&d.source_date===x.source_date&&
+   (x.observed_on===s.as_of||(d.after_snapshot===false&&retainedReview(s,s.inventory_as_of)&&
+    conditionDay(x.observed_on)&&x.observed_on<=s.inventory_as_of&&Date.parse(x.observed_on)-Date.parse(s.unit_reviewed_on)===86400000&&
+    p.availability_review.latest.source_date===s.unit_reviewed_on))&&x.observed_on===d.observed_on&&d.source_date===x.source_date&&
    /^https:\/\/bmnboston\.com\/property\/\d{8}\/$/.test(x.source)?x:null;
  }
  return x&&p.shortlist&&!p.historical&&!s.later_availability&&p.status==="Reported active"&&!hasPurchaseTerms(p)&&(x.observed_on===s.as_of||(retainedReview(s,s.inventory_as_of)&&x.observed_on===s.unit_reviewed_on))&&Object.hasOwn(TOUR_TOPICS,x.topic)&&kitchenSource(x.source)?x:null;
