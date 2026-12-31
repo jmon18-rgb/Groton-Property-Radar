@@ -303,6 +303,14 @@ function myCondition(p,votes,scan){
 
 function currentScreen(p){
  const s=p?.current_screen;
+ // Suppress a mismatched report everywhere, including saved verdicts and
+ // summary badges. Equal asking prices are common, even in the same town.
+ if(s?.condition_check||s?.model_version==="3.4-current-preview"){
+  const x=s.condition_check,b=x?.subject;
+  if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).length!==6||
+     !["id","address","town","state","type","url"].every(k=>Object.hasOwn(b,k)&&typeof b[k]==="string"&&b[k].trim()&&b[k]===p[k])||
+     !Number.isFinite(p.price)||p.price<=0||p.price>400000||p.price!==x.matched_asking_price)return null;
+ }
  return s?.schema==="current-screen-v1"&&[s.score,s.modeled_weight,s.documented_weight,s.estimated_weight,s.unknown_weight,s.range_low,s.range_high].every(x=>Number.isFinite(x)&&x>=0&&x<=100)&&Math.abs(s.documented_weight+s.estimated_weight+s.unknown_weight-100)<.02?s:null;
 }
 const TOUR_TOPICS={
