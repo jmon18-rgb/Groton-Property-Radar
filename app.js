@@ -506,7 +506,7 @@ if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
 const fmtDate=d=>d?new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"unknown";
-let rows=[],watchRows=[],view="all",saved=new Set(),feedback=new Map(),kitchenVotes=new Map(),scan=null,editing=null,photoPack=null,photoUnlock=null,photoRefreshStatus="",photoRequest=0;
+let rows=[],watchRows=[],unmatched=[],view="all",saved=new Set(),feedback=new Map(),kitchenVotes=new Map(),scan=null,editing=null,photoPack=null,photoUnlock=null,photoRefreshStatus="",photoRequest=0;
 let conditionVotes=new Map();
 try{conditionVotes=readConditions(localStorage.getItem(CONDITION_KEY));}catch{}
 try{saved=parseSaved(localStorage.getItem("groton-radar-saved"));}catch{}
@@ -1303,6 +1303,37 @@ function renderCurrentCoverage(h){
  box.hidden=false;const n=h.ordinary_active_candidates;
  box.textContent="Current scoring coverage: "+(Number.isInteger(h.active_mean)?h.active_mean.toFixed(1):h.active_mean.toFixed(2))+"% across "+n+" ordinary active listings in frozen scan · "+h.scored+" scored · "+(h.documented_weight_sum/n).toFixed(1)+"% source-documented + "+(h.estimated_weight_sum/n).toFixed(1)+"% estimated · "+(100-h.active_mean).toFixed(1)+"% unknown. Historical coverage: "+(h.historical_mean??"Unknown")+"%. Target: 80%. Updated "+fmtDate(h.as_of)+".";
 }
+// Short-lived broker observations are intentionally outside the scored roster.
+function showUnmatched(q,type,kf,cf){
+ const box=el("broker-leads");
+ if(!box)return false;
+ box.hidden=true;box.replaceChildren();
+ if(kf||!(view==="all"||view==="checks"&&!cf))return false;
+ for(const p of unmatched){
+  if(!p||p.type!=="Condo"||!conditionDay(p.observed)||!conditionDay(p.listed)||!conditionDay(scan)||
+     p.listed>scan||p.listed>p.observed||Date.parse(scan)-Date.parse(p.listed)>172800000||
+     Math.abs(Date.parse(scan)-Date.parse(p.observed))>86400000||
+     Date.now()<Date.parse(p.observed)||Date.now()-Date.parse(p.observed)>=172800000||
+     !/^https:\/\/www\.ksrjsignature\.com\/southern-nh-real-estate\/P\d+\/RES\/[a-z0-9-]+\/$/.test(p.url)||
+     !/^https:\/\/www\.movoto\.com\/[a-z0-9-]+\/[a-z0-9-]+\/pid_[a-z0-9]+\/$/.test(p.mirror)||
+     !Array.isArray(p.kitchen_ft)||p.kitchen_ft.length!==2||
+     ![p.price,p.hoa,p.beds,p.baths,p.sqft,...p.kitchen_ft].every(v=>Number.isFinite(v)&&v>0)||
+     p.price>400000||!matchesType(p,type)||(q&&!matchesAddress(p,q))||
+     [...rows,...watchRows].some(r=>matchesAddress(r,p.address+" "+p.town+" "+p.state)))continue;
+  const link=(label,url)=>{
+   const a=node("a","",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
+  };
+  const heading=node("h2");
+  heading.append(link(p.address+", "+p.town+" · "+cash(p.price),p.url));
+  const facts=node("p","",p.beds+" bed · "+p.baths+" bath · "+p.sqft+" sq ft · "+cash(p.hoa)+"/mo HOA");
+  const note=node("p","seen","Listed "+fmtDate(p.listed)+". No scan match yet. Verify availability and condition. ");
+  note.append(link("Photos and fee details",p.mirror));
+  box.append(node("p","notice","Broker listing · Unscored"),heading,facts,
+    node("strong","","Check kitchen size · "+p.kitchen_ft.join(" × ")+" ft reported"),note);
+  box.hidden=false;
+ }
+ return !box.hidden;
+}
 function render(){
  const active=rows.filter(p=>!feedback.has(p.id));
  const watch=watchRows.filter(p=>!feedback.has(p.id));
@@ -1312,6 +1343,7 @@ function render(){
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value,kf=el("kitchen-filter").value;
  const cf=el("condition-filter").value;
  el("condition-tools").hidden=view!=="checks";
+ const hasLead=showUnmatched(q,type,kf,cf);
  // Per-render only. The summary, badge and displayed cards must use the
  // same eligible IDs, including when the user changes a vote or filter.
  const validatedChecks=new Map();
@@ -1384,7 +1416,7 @@ function render(){
    more.textContent=others?"Show "+others+" more "+(others===1?"match":"matches")+" in All listings · clear filters":"";
  }
  if(view==="checks"&&items.length===1&&q)el("viewnote").textContent="Condition check open below. Clear the search to see other homes.";
- if(!items.length)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":view==="rejected"?"No hidden properties match these filters.":"No properties match these filters."));
+ if(!items.length&&!hasLead)list.append(node("p","empty",view==="saved"?"Tap the heart on a listing to save it.":view==="rejected"?"No hidden properties match these filters.":"No properties match these filters."));
  else for(const p of items)list.append(card(p,view==="checks"&&items.length===1&&!!q));
 }
 el("feedback-form").addEventListener("submit",event=>{
@@ -1510,5 +1542,5 @@ function renderInventoryHealth(h){
  add("Independent market-wide recall remains unknown. No added paid calls for this audit.");
  box.hidden=false;
 }
-fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{renderInventoryHealth(d.inventory_health);renderEvidenceCoverage(d.evidence_coverage);renderCurrentCoverage(d.current_screening_coverage);rows=d.properties;watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
+fetch("inventory.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{renderInventoryHealth(d.inventory_health);renderEvidenceCoverage(d.evidence_coverage);renderCurrentCoverage(d.current_screening_coverage);rows=d.properties;unmatched=Array.isArray(d.unmatched_leads)?d.unmatched_leads:[];watchRows=Array.isArray(d.negotiation_watchlist)?d.negotiation_watchlist:[];scan=d.as_of;const age=(Date.now()-Date.parse(d.as_of+"T00:00:00Z"))/86400000;el("updated").textContent="Last collection: "+fmtDate(d.as_of)+(age>5?" · Older snapshot; verify status":" · Listing availability not independently confirmed");if(age>5)el("updated").classList.add("stale");render();}).catch(()=>{el("updated").classList.add("stale");el("updated").textContent="Listings could not be loaded. Please reload the page.";render();});
 }
