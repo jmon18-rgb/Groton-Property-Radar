@@ -331,22 +331,40 @@ function visibleCondition(p,c){
  if(rooms.length<4)return {key:"verify",label:"Incomplete room photos"};
  return {key:"maintained",label:rooms.every(r=>r.appearance==="updated_appearing")?"Rooms look updated":"Rooms look maintained"};
 }
+// A personal pick belongs to one version of the condition report. This can
+// change between scans, e.g. when an outlet warning or a before view arrives.
+function assessmentEvidence(p){
+ const s=currentScreen(p);
+ if(!s?.condition_checksum)return null;
+ const pending=!!s.later_availability||!!p.availability_note||p.availability_review?.latest?.provider_agrees===false;
+ return s.condition_checksum+(pending?"-verify":"");
+}
+function assessmentRecord(r){
+ if(!r||typeof r.id!=="string"||!r.id||typeof r.url!=="string"||
+    !/^https:\/\/[a-z0-9.-]+\/[^\s\\]*$/i.test(r.url)||!Number.isFinite(r.price)||r.price<=0||
+    !conditionDay(r.scan)||typeof r.verdict!=="string"||!Object.hasOwn(CONDITION_OPTIONS,r.verdict)||
+    ("evidence" in r&&(typeof r.evidence!=="string"||!/^[0-9a-f]{8}(-verify)?$/.test(r.evidence))))return null;
+ const {id,url,price,scan,verdict,evidence}=r;
+ return {id,url,price,scan,verdict,...(evidence?{evidence}:{})};
+}
 function conditionDecision(p,verdict,scan){
- if(!Object.hasOwn(CONDITION_OPTIONS,verdict)||!p||typeof p.id!=="string"||!p.id||
-  !Number.isFinite(p.price)||p.price<=0||!/^https:\/\/[a-z0-9.-]+\/[^\s\\]*$/i.test(p.url)||
-  !/^\d{4}-\d{2}-\d{2}$/.test(scan))return null;
- return {id:p.id,url:p.url,price:p.price,scan,verdict};
+ if(!p||p.current_screen?.inventory_as_of!==scan)return null;
+ return assessmentRecord({id:p.id,url:p.url,price:p.price,scan,verdict,evidence:assessmentEvidence(p)});
 }
 function readConditions(raw){
  const out=new Map();
  try{const rows=JSON.parse(raw||"[]");if(Array.isArray(rows))for(const r of rows){
-  const d=conditionDecision(r,r?.verdict,r?.scan);if(d)out.set(d.id,d);
+  const d=assessmentRecord(r);if(d)out.set(d.id,d);
  }}catch{}
  return out;
 }
-function myCondition(p,votes,scan){
+function matchingAssessment(p,votes,scan){
  const v=votes.get(p.id);
- return v&&p.link_kind==="Matched listing"&&v.url===p.url&&v.price===p.price&&scan===v.scan&&!p.historical?v.verdict:null;
+ return v&&p.link_kind==="Matched listing"&&v.url===p.url&&v.price===p.price&&scan===v.scan&&!p.historical?v:null;
+}
+function myCondition(p,votes,scan){
+ const v=matchingAssessment(p,votes,scan);
+ return v?.evidence&&v.evidence===assessmentEvidence(p)?v.verdict:null;
 }
 
 // Match the exporter's canonical public fields. This detects accidental
@@ -944,10 +962,15 @@ function conditionCard(p){
  if(!check)return null;
  const {rooms,factors,caution,mixed,pending}=check;
  const box=node("details","condition-panel"),picked=myCondition(p,conditionVotes,scan);
+ const previous=!picked&&matchingAssessment(p,conditionVotes,scan);
  const summary=node("summary"),count=check.usable;
  const result=visibleCondition(p,check);
  summary.append(node("strong","","Condition check"),node("span",result.key==="maintained"?"":"check-warn",result.label+" · "+count+"/4 room types"));
+ const reminder=previous?node("p","check-warn","Earlier pick: "+CONDITION_OPTIONS[previous.verdict]+". "+(previous.evidence?"Condition evidence changed.":"This pick predates evidence tracking.")+" Review and choose again."):null;
+ const changed=previous?node("span","check-warn","Recheck my pick"):null;
+ if(previous)summary.append(changed);
  box.append(summary);
+ if(previous)box.append(reminder);
  const later=p.current_screen.later_availability;
  if(pending){
   if(later?.status==="reported_pending")box.append(node("p","check-warn","Offer reported accepted. Confirm whether backup offers are welcome before arranging a tour."));
@@ -1023,6 +1046,7 @@ function conditionCard(p){
  select.addEventListener("change",()=>{
   const entry=conditionDecision(p,select.value,scan);
   if(entry)conditionVotes.set(p.id,entry);else if(!select.value)conditionVotes.delete(p.id);else return;
+  if(reminder){reminder.hidden=true;changed.hidden=true;}
   const saved=persist(CONDITION_KEY,JSON.stringify([...conditionVotes.values()]));
   el("notice").textContent=saved?"Assessment updated on this device.":"Assessment applies to this session.";
   if(el("condition-filter").value)render();
@@ -1532,6 +1556,7 @@ function drawInventory(){
   if(cf==="dated_equipment")return !!(check.years.heating||check.years.hot_water);
   if(cf==="one_equipment")return check.factors.has("heating_condition")!==check.factors.has("hot_water_condition");
   if(cf==="no_equipment")return !check.factors.has("heating_condition")&&!check.factors.has("hot_water_condition");
+  if(cf==="recheck")return !vote&&!!matchingAssessment(p,conditionVotes,scan);
   if(cf==="unrated")return !vote;
   return !cf||cf===vote;
  }
