@@ -184,6 +184,26 @@ function conditionCheck(p,scan){
  const usable=rooms.filter(r=>!r.partial&&!r.display_only).length;
  return {rooms,factors,caution,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
 }
+// Visible appearance only. Never reverse a listing caution, override an
+// availability check, infer a hidden system result, or change a score.
+function visibleCondition(p,c){
+ if(!c)return null;
+ const rooms=c.rooms.filter(r=>!r.display_only&&!r.partial);
+ const repairs=rooms.filter(r=>r.appearance==="repair_concern");
+ const wear=rooms.filter(r=>r.appearance==="cosmetic_wear");
+ const names=items=>items.map(r=>ROOM_NAMES[r.room].toLowerCase()).join(", ");
+ const flags=repairs.length?"Possible repairs in "+names(repairs):wear.length?"Visible wear in "+names(wear):"";
+ if(c.pending)return {key:"verify",label:"Check availability"};
+ if(c.rooms.some(r=>r.display_only))return {key:"verify",label:"Caption conflict"};
+ if(!rooms.length)return {key:"verify",label:c.mixed?"No reliable before view":c.rooms.length?"Partial room view":"Request room photos"};
+ if(flags)return {key:repairs.length?"repairs":"wear",label:flags+(c.mixed?" · Staging caution":"")};
+ if(c.rooms.some(r=>r.flooring_differs))return {key:"verify",label:"Flooring differs between photos"};
+ if(c.mixed)return {key:"verify",label:"Staging caution"};
+ if(c.caution||p.condition_key==="review"||p.condition_key==="cosmetic"||c.notes)
+  return {key:"verify",label:"Check reported condition"};
+ if(rooms.length<4)return {key:"verify",label:"Incomplete room photos"};
+ return {key:"maintained",label:rooms.every(r=>r.appearance==="updated_appearing")?"Rooms look updated":"Rooms look maintained"};
+}
 function conditionDecision(p,verdict,scan){
  if(!Object.hasOwn(CONDITION_OPTIONS,verdict)||!p||typeof p.id!=="string"||!p.id||
   !Number.isFinite(p.price)||p.price<=0||!/^https:\/\/[a-z0-9.-]+\/[^\s\\]*$/i.test(p.url)||
@@ -370,7 +390,7 @@ function matchesType(p,type){
   ||(type==="House"&&p.classification_review?.parallel_class==="single_family")
   ||(Array.isArray(p.other_types)&&p.other_types.includes(type));
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={matchesAddress,matchesType,reviewPage,conditionCheck,conditionDecision,readConditions,myCondition,monthlyBase,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
+if(typeof module!=="undefined"&&module.exports)module.exports={matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -502,8 +522,8 @@ function conditionCard(p){
  const {rooms,factors,caution,mixed,pending}=check;
  const box=node("details","condition-panel"),picked=myCondition(p,conditionVotes,scan);
  const summary=node("summary"),count=check.usable;
- const headline=pending?"Check availability":rooms.some(r=>r.display_only)?"Caption conflict":rooms.some(r=>r.partial)?"Partial room view":caution?"Inspect flagged items":mixed?"Staging caution":count?"Room photos reviewed":"Request room photos";
- summary.append(node("strong","","Condition check"),node("span",caution||mixed?"check-warn":"",headline+" · "+count+"/4 room types"));
+ const result=visibleCondition(p,check);
+ summary.append(node("strong","","Condition check"),node("span",result.key==="maintained"?"":"check-warn",result.label+" · "+count+"/4 room types"));
  box.append(summary);
  if(retainedReview(p.current_screen,scan))box.append(node("p","seen","Same listing and asking price. Unit evidence reviewed "+fmtDate(p.current_screen.unit_reviewed_on)+"."));
  const list=node("ul"),links=p.current_screen.review_links||{};
@@ -910,6 +930,7 @@ function render(){
  function includeCheck(p){
   const check=conditionCheck(p,scan);if(!check)return false;
   const vote=myCondition(p,conditionVotes,scan);
+  if(cf.startsWith("photos_"))return cf==="photos_"+visibleCondition(p,check).key;
   if(cf==="gaps")return check.usable<4;
   if(cf==="four")return check.usable===4;
   if(cf==="mixed")return check.mixed;
@@ -921,6 +942,12 @@ function render(){
  const filtered=active.filter(matchesFilters);
  if(view==="checks"){
   const checks=filtered.map(p=>conditionCheck(p,scan)).filter(Boolean);
+  const results={maintained:0,wear:0,repairs:0,verify:0};
+  for(const home of filtered){
+    const result=visibleCondition(home,conditionCheck(home,scan));
+    if(result)results[result.key]++;
+  }
+  el("photo-results").textContent=results.maintained+" look maintained · "+results.wear+" show wear · "+results.repairs+" with possible repairs · "+results.verify+" need more checks";
   const four=checks.filter(c=>c.usable===4).length;
   const some=checks.filter(c=>c.usable>0).length;
   el("condition-results").textContent=checks.length+" scored · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. Room counts describe the photos only.";
