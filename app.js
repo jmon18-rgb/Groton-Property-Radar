@@ -130,6 +130,8 @@ const CONDITION_OPTIONS={livable:"Livable now",cosmetic:"Light updates",review:"
 const ROOM_NAMES={kitchen:"Kitchen",bathroom:"Bathroom",living:"Living area",bedroom:"Bedroom"};
 const ROOM_LOOK={updated_appearing:"Looks updated",maintained_appearing:"Looks maintained",cosmetic_wear:"Visible wear",repair_concern:"Possible repairs"};
 const ROOM_METHOD={before:"identified before or current",paired:"less-furnished view",selected:"selected photo",gallery:"gallery reviewed"};
+const CONDITION_LIMITS={kitchen_condition:3,bath_condition:2,living_condition:3,heating_condition:1.5,hot_water_condition:1.5,
+ electrical_condition:1.5,roof_windows_condition:1,plumbing_condition:.5,association_structural:6};
 const CONDITION_PARTS={kitchen_condition:"Kitchen",bath_condition:"Bathroom",living_condition:"Living and bedroom",heating_condition:"Heating",hot_water_condition:"Hot water",electrical_condition:"Electrical",roof_windows_condition:"Roof and windows",plumbing_condition:"Plumbing",association_structural:"Structure and shared costs"};
 const PHOTO_TOPICS={living_ceiling:"Check the patchy living room ceiling.",bedroom_ceiling:"Bedroom ceiling material appears to be peeling.",heating_cabinet:"Check rust-colored areas at the base of the heating cabinet.",panel_cover:"Check spotting on the electrical panel cover."};
 function photoNotes(x){
@@ -168,6 +170,8 @@ function conditionDay(day){
  return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
 }
 const CONDITION_ALERTS={
+ exterior_material:"The listing mentions asbestos among the exterior materials. The material, location and condition are unconfirmed.",
+ electrical_conflict:"Electrical reports conflict. Verify the panel and service rating.",
  as_is:"The listing reports an as-is sale. Confirm which repairs and appliances you would take on.",
  bed_count:"The listing gives conflicting bedroom counts. Verify the legal count and ask for permits.",
  title_rights:"Confirm the ownership type and which spaces you have the exclusive right to use.",
@@ -212,7 +216,20 @@ function conditionCheck(p,scan){
      (x.mixed_or_disclosed&&!["paired","before"].includes(r.method)))return null;
   seen.add(r.room);rooms.push(r);
  }
- const factors=new Map(s.factors.filter(f=>f&&Object.hasOwn(CONDITION_PARTS,f.id)&&Number.isFinite(f.rating)&&Number.isFinite(f.weight)&&f.weight>0).map(f=>[f.id,f]));
+ // A duplicate could erase a warning. Reject damaged condition data instead
+ // of silently dropping a negative factor or taking the last value.
+ const factors=new Map();
+ for(const f of s.factors){
+  if(!f||typeof f.id!=="string")return null;
+  if(!Object.hasOwn(CONDITION_PARTS,f.id)){
+   if(f.id.endsWith("_condition"))return null;
+   continue;
+  }
+  if(factors.has(f.id)||!Number.isFinite(f.rating)||f.rating<0||f.rating>100||
+     !Number.isFinite(f.weight)||f.weight<=0||f.weight>CONDITION_LIMITS[f.id]||
+     !["documented","estimated"].includes(f.kind)||typeof f.basis!=="string"||!f.basis.trim())return null;
+  factors.set(f.id,f);
+ }
  const alerts=conditionAlerts(p,scan);
  const caution=alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usable=rooms.filter(r=>!r.partial&&!r.display_only).length;
@@ -616,9 +633,18 @@ function systemDetails(box,p,factors){
   if(report.warning)box.append(item);
   else list.append(item);
  }
- const heater=factors.get("hot_water_condition")?.basis;
- if(!p.current_screen.later_availability&&heater?.startsWith("Listing suggests the water heater may have been replaced"))
-  list.append(node("li","",heater));
+ if(!p.current_screen.later_availability){
+  for(const k of systems){
+   const f=factors.get(k);
+   if(!f||sellerHistory(f)||f.basis.startsWith("Prior exact-unit listing for the "))continue;
+   // A generic basis is already explained by its linked, dated disclosure.
+   // Preserve fixture-only limits, service amps and the distinction between a
+   // prior unit claim and work reported at a different unit in the building.
+   const field=k==="plumbing_condition"?"plumbing_structure":k.replace("_condition","");
+   if(f.basis.startsWith("Specific reported system replacement or caution")&&reports.some(r=>r.field===field))continue;
+   list.append(node("li","",CONDITION_PARTS[k]+" · "+f.basis));
+  }
+ }
  if(list.children.length){
   const details=node("details","system-claims");
   details.append(node("summary","","What the listing reports about systems and repairs"),list);
@@ -641,6 +667,8 @@ function systemReports(p){
  return reports;
 }
 const FOLLOW_UP={
+ exterior_material:"Which siding contains or may contain asbestos, and can you share any testing, inspection and repair records?",
+ electrical_conflict:"Can you confirm the electrical service rating and share a photo of the main panel label?",
  as_is:"Which known issues or nonworking appliances are included in the as-is sale?",
  bed_count:"How many legal bedrooms are there, and can you share permits or other records confirming the count?",
  title_rights:"What form of ownership is offered, and which areas does the deed reserve for this unit’s exclusive use?",
@@ -693,6 +721,8 @@ function conditionQuestions(p,check){
  if(work)ask("Can you share the final inspections or closeout records for the permitted work covering "+work+"?");
  if(check.factors.get("electrical_condition")?.basis?.startsWith("Prior exact-unit listing for the "))
   ask("Can you share the scope and date of the previous electrical work and any final inspection records?");
+ if(check.factors.get("roof_windows_condition")?.basis.startsWith("Listing for a different unit sold "))
+  ask("Did the roof or window project cover this unit, and can you share the completion records, warranties and any remaining charges?");
  if([...check.factors.values()].some(sellerHistory))
   ask("Can you document when the furnace, water heater and windows were replaced, provide service records and share any warranties?");
  const kitchen=kitchenDisplay(p,scan);
@@ -882,6 +912,8 @@ function tourPreview(p){
  for(const key of alerts){
   if(key==="as_is"&&x?.topic==="as_is")continue;
   const warning=node("p","association-warning",CONDITION_ALERTS[key]);
+  if(key==="exterior_material"&&p.id==="a427218e2462277a"&&p.price===395900)
+   warning.append(reviewLink("https://www.equinehomes.com/listing/5114136/217-south-street-milford-nh-03055/"," Listing construction details"));
   warning.setAttribute("data-condition-alert",key);box.append(warning);
  }
  const fee=repairDisclosure(p);
@@ -1133,7 +1165,7 @@ function card(p){
    details.append(node("p","","Conditional range: "+current.range_low.toFixed(1)+"–"+current.range_high.toFixed(1)+"/100. Midpoint for sorting, not an appraisal, inspection, or purchase recommendation. Existing holds and shortlist criteria are unchanged."));
    const names={town:"Town & commute",value:"Relative value",condition:"Condition",cost:"Carrying cost",lifestyle:"Lifestyle"};
    for(const [key,label] of Object.entries(names)){const g=current.groups?.[key];if(g&&Number.isFinite(g.modeled)&&Number.isFinite(g.total))details.append(node("p","seen",label+": "+g.modeled.toFixed(1)+" / "+g.total+" rubric points modeled"));}
-   if(Array.isArray(current.factors))for(const f of current.factors)if(typeof f.id==="string"&&typeof f.basis==="string"&&Number.isFinite(f.weight))details.append(node("p","seen",f.id.replaceAll("_"," ")+": "+f.weight.toFixed(1)+" modeled · "+f.basis));
+   if(Array.isArray(current.factors))for(const f of current.factors)if(f&&typeof f.id==="string"&&typeof f.basis==="string"&&Number.isFinite(f.weight))details.append(node("p","seen",f.id.replaceAll("_"," ")+": "+f.weight.toFixed(1)+" modeled · "+f.basis));
    if(Number.isFinite(current.historical_score))details.append(node("p","seen","Historical score: "+current.historical_score.toFixed(1)+"/100 · "+current.historical_weight+"% modeled · "+fmtDate(current.inventory_as_of)+"."));
    body.append(details);
  }
