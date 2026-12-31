@@ -239,6 +239,13 @@ function conditionCheck(p,scan){
     ("unit_reviewed_on" in s&&!retainedReview(s,scan))||
     typeof x.mixed_or_disclosed!=="boolean"||!Array.isArray(x.rooms)||!Array.isArray(s.factors))return null;
  if("unresolved_frames" in x&&(!x.mixed_or_disclosed||x.rooms.length||!Number.isInteger(x.unresolved_frames)||x.unresolved_frames<2||x.unresolved_frames>100))return null;
+ // A conflicting gallery or broker disclosure must survive a damaged
+ // summary. Use the independent record even if the room method changed.
+ const review=p.visual_review,detail=p.listing_detail_context;
+ const staged=review?.caption_conflict||review?.mixed_presentation||review?.excluded_staged>0||
+  (!detail?.stale_source&&(detail?.staging_disclosed===true||Array.isArray(detail?.cautions)&&detail.cautions.includes("staging_disclosed")))||
+  s.review_links?.unresolved;
+ if(x.rooms.length&&staged&&!x.mixed_or_disclosed)return null;
  const seen=new Set(),rooms=[];
  for(const r of x.rooms){
   if(!r||typeof r.room!=="string"||typeof r.method!=="string"||typeof r.appearance!=="string"||
@@ -253,12 +260,12 @@ function conditionCheck(p,scan){
      (x.mixed_or_disclosed&&!["paired","before"].includes(r.method)))return null;
   // A secondary caption conflict can never supply a grade on its own.
   // The only usable exception is a specifically identified source view.
-  const review=p.visual_review;
   if(review?.caption_conflict&&r.method==="paired"&&!r.display_only)return null;
-  if(review?.caption_conflict&&r.method==="before"&&
-     (!Array.isArray(review.current_room_types)||!review.current_room_types.includes(r.room)||
+  if(r.method==="before"&&
+     (review?.reviewed_on!==r.observed_on||!Array.isArray(review.current_room_types)||!review.current_room_types.includes(r.room)||
       !Array.isArray(review.rooms)||!review.rooms.some(v=>v?.room===r.room&&v.appearance===r.appearance&&
-       ["before","current"].includes(v.presentation)&&!v.partial&&!v.altered&&!v.display_only)))return null;
+       ["before","current"].includes(v.presentation)&&[undefined,"unknown","verified_unaltered"].includes(v.staging)&&
+       [undefined,"pixels_reviewed"].includes(v.basis)&&[v.partial,v.altered,v.display_only].every(flag=>flag===undefined||flag===false))))return null;
   seen.add(r.room);rooms.push(r);
  }
  // A duplicate could erase a warning. Reject damaged condition data instead
@@ -275,6 +282,11 @@ function conditionCheck(p,scan){
      !["documented","estimated"].includes(f.kind)||typeof f.basis!=="string"||!f.basis.trim())return null;
   factors.set(f.id,f);
  }
+ // If a condition factor disappears, the summary can no longer
+ // substantiate a clean panel. Never silently display the remaining subset.
+ const group=s.groups?.condition;
+ if(s.groups&&(!group||group.total!==20||!Number.isFinite(group.modeled)||
+    Math.abs(group.modeled-[...factors.values()].reduce((n,f)=>n+f.weight,0))>.00051))return null;
  const alerts=conditionAlerts(p,scan);
  const caution=alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usableRooms=new Set(rooms.filter(r=>!r.partial&&!r.display_only).map(r=>r.room));
