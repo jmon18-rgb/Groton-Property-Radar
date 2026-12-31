@@ -1438,6 +1438,10 @@ function render(){
   const one=checks.filter(c=>c.factors.has("heating_condition")!==c.factors.has("hot_water_condition")).length;
   el("condition-results").textContent=checks.length+" checked · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. "+
    (checks.length?"Heating and water heater history · "+neither+" missing both · "+one+" missing one. Photos can’t confirm operation.":"");
+  if(checks.length&&kf==="promising_layout"){
+   const unmeasured=Array.from(matchingChecks).filter(home=>!kitchenDisplay(home,scan)?.dimensions_ft).length;
+   if(unmeasured)el("condition-results").textContent+=" Kitchen dimensions unavailable for "+unmeasured+" of "+checks.length+". Confirm counter space and aisle width.";
+  }
  }
  el("checkcount").textContent=matchingChecks.size;
  el("reviewcount").textContent=filtered.filter(needsConditionReview).length;
@@ -1497,14 +1501,25 @@ el("copy-feedback").addEventListener("click",async()=>{
 // Keep public condition links attached to the current unit. Never serialize
 // free-form input, local filters, assessments, private feedback or a fragment.
 // Match against the full public roster so private hidden rows cannot disambiguate.
+// Only public filter values may leave the device. Never serialize a vote,
+// personal assessment, typed note, local rejection or arbitrary query text.
+const publicChecks=[
+ ["condition","condition-filter",["shortlisted","photos_maintained","photos_wear","photos_repairs","photos_verify","four","flags","warnings","one_equipment","no_equipment","no_views","gaps","mixed"]],
+ ["kitchen","kitchen-filter",["promising_layout","compact_review","unknown"]],
+ ["type","type",["Condo","House","Townhouse"]]
+];
 function updateConditionLink(){
  if(typeof history==="undefined"||typeof location==="undefined"||typeof URLSearchParams==="undefined")return;
  try{
   const params=new URLSearchParams(location.search);
-  if(location.hash||[...params.keys()].some(k=>!["view","q"].includes(k)))return;
+  if(location.hash||[...params.keys()].some(k=>!["view","q",...publicChecks.map(f=>f[0])].includes(k)))return;
   const next=new URLSearchParams();
   if(view==="checks"){
    next.set("view","checks");
+   for(const [key,id,allowed] of publicChecks){
+    const value=el(id).value;
+    if(allowed.includes(value))next.set(key,value);
+   }
    const q=el("search").value.trim();
    if(q){
     const hits=rows.filter(p=>matchesAddress(p,q));
@@ -1533,13 +1548,18 @@ if(typeof location!=="undefined"&&typeof URLSearchParams!=="undefined"){
  const params=new URLSearchParams(location.search);
  if(params.get("view")==="checks"){
   view="checks";
+  for(const [key,id,allowed] of publicChecks){
+   const values=params.getAll(key);
+   if(values.length===1&&allowed.includes(values[0]))el(id).value=values[0];
+  }
   document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
  }
  const q=params.get("q");
  if(q)el("search").value=q.slice(0,160);
 }
 el("search").addEventListener("input",()=>{render();updateConditionLink();});
-["type","sort","kitchen-filter","condition-filter"].forEach(id=>el(id).addEventListener("change",render));
+el("sort").addEventListener("change",render);
+for(const [,id] of publicChecks)el(id).addEventListener("change",()=>{render();if(view==="checks")updateConditionLink();});
 try{
  const fragment=typeof location!=="undefined"?location.hash:"";
  if(fragment.startsWith("#photos=")){
