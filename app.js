@@ -170,6 +170,8 @@ function conditionDay(day){
  return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
 }
 const CONDITION_ALERTS={
+ outlet_covers:"Some outlet covers may be missing in the listing photos. Check them in person.",
+ seller_credit:"The seller advertises a $10,000 credit for appliances, flooring or closing costs. Confirm the terms. The asking price is unchanged.",
  seller_license:"The sellers report that closing depends on their receipt of a license to sell. Confirm timing.",
  exterior_material:"The listing mentions asbestos among the exterior materials. The material, location and condition are unconfirmed.",
  electrical_conflict:"Electrical reports conflict. Verify the panel and service rating.",
@@ -196,6 +198,12 @@ function conditionAlerts(p,scan){
     s.condition_check?.matched_asking_price!==p.price||!conditionDay(scan)||s.inventory_as_of!==scan||
     !conditionDay(s.as_of)||s.as_of<scan||("unit_reviewed_on" in s&&!retainedReview(s,scan)))return [];
  return [...new Set(a.filter(k=>typeof k==="string"&&Object.hasOwn(CONDITION_ALERTS,k)&&
+    (k!=="outlet_covers"||(p.id==="d7cc6cdf40f35a27"&&p.address==="18 Westford Rd #20"&&p.price===350000&&
+      p.visual_review?.reviewed_on==="2026-12-30"&&p.visual_review.caption_conflict===false&&p.visual_review.mixed_presentation===false&&
+      p.visual_review.source==="https://www.redfin.com/MA/Ayer/18-Westford-Rd-01432/unit-20/home/11369681"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"))&&
+    (k!=="seller_credit"||(p.id==="38f6b34a22472634"&&p.address==="15D Brookfield Dr #15D"&&p.price===399000&&
+      p.component_audit?.observed_on==="2026-12-30"&&!p.component_audit.stale_source&&p.component_audit.source===p.url&&
+      p.url==="https://laerrealty.rewsllc.com/ma-real-estate/groton/15d-brookfield-drive-15d-mls-73603548"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"))&&
     (k!=="seller_license"||(p.id==="e295ab672e511463"&&p.price===374900&&p.address==="142 Wellman Ave #142"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-30"))))];
 }
 function conditionCheck(p,scan){
@@ -653,15 +661,30 @@ function systemDetails(box,p,factors){
   box.append(details);
  }
 }
-function systemReports(p){
+function systemReports(p){return componentReports(p,["heating","hot_water","electrical","roof_windows","plumbing_structure"]);}
+const ROOM_CLAIMS={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors and walls"};
+function roomReports(p){return componentReports(p,Object.keys(ROOM_CLAIMS));}
+function roomDetails(box,p){
+ const claims=roomReports(p);
+ if(!claims.length)return;
+ const details=node("details","system-claims room-claims"),list=node("ul");
+ details.append(node("summary","","What the listing says about the rooms"));
+ for(const report of claims){
+  const item=node("li",report.warning?"check-warn":"");
+  item.append(node("strong","",report.label+" · "),node("span","",report.text+" "),reviewLink(report.source,"Reviewed "+fmtDate(report.date)));
+  list.append(item);
+ }
+ details.append(list);box.append(details);
+}
+function componentReports(p,fields){
  const reports=[],seen=new Set();
  for(const rec of [p.listing_detail_context,p.component_audit]){
   if(!currentDisclosure(p,rec)||typeof rec.source!=="string"||rec.source.length>700||
      !/^https:\/\/[a-z0-9.-]+\/[^\s\\]*$/i.test(rec.source))continue;
-  for(const field of ["heating","hot_water","electrical","roof_windows","plumbing_structure"]){
+  for(const field of fields){
    const claim=rec.components?.[field];
    if(typeof claim!=="string"||!claim.trim()||seen.has(field+"|"+claim.trim()))continue;
-   const label=field==="plumbing_structure"?"Plumbing or structure":CONDITION_PARTS[field+"_condition"];
+   const label=ROOM_CLAIMS[field]||(field==="plumbing_structure"?"Plumbing or structure":CONDITION_PARTS[field+"_condition"]);
    reports.push({field,label,text:claim.trim(),date:rec.observed_on,source:rec.source,warning:/^caution:/i.test(claim.trim())});
    seen.add(field+"|"+claim.trim());
   }
@@ -669,6 +692,8 @@ function systemReports(p){
  return reports;
 }
 const FOLLOW_UP={
+ outlet_covers:"Can you confirm whether outlet covers are in place and send a current photo?",
+ seller_credit:"Is the $10,000 credit still offered, what can it cover, and can you share the terms in writing?",
  seller_license:"Have the sellers received the license to sell, and could that affect the closing date?",
  exterior_material:"Which siding contains or may contain asbestos, and can you share any testing, inspection and repair records?",
  electrical_conflict:"Can you confirm the electrical service rating and share a photo of the main panel label?",
@@ -744,6 +769,10 @@ function conditionQuestions(p,check){
   const concerns=check.rooms.filter(r=>!r.partial&&!r.display_only&&["repair_concern","cosmetic_wear"].includes(r.appearance));
   if(concerns.length)ask("Is any work needed in the "+concerns.map(r=>ROOM_NAMES[r.room].toLowerCase()).join(" or ")+"?");
  }
+ if(roomReports(p).some(r=>r.field==="floors_walls"&&r.text==="Some flooring updated; carpet replacement suggested"))
+  ask("Which rooms still need new carpet, and is there a replacement quote?");
+ if(check.rooms.some(r=>r.room==="bathroom"&&r.partial))
+  ask("Can you send a full bathroom photo showing the fixtures, floor and tub or shower?");
  const reports=systemReports(p);
  if(reports.some(r=>r.field==="electrical"&&r.text==="Caution: fuse panel disclosed; electrician review"))
   ask("Is the fuse panel still installed, and can you share an electrician’s assessment or an upgrade estimate?");
@@ -812,6 +841,7 @@ function conditionCard(p){
  const flooring=rooms.filter(r=>r.flooring_differs).map(r=>ROOM_NAMES[r.room].toLowerCase());
  if(flooring.length)box.append(node("p","check-warn","Flooring differs between photos of the "+flooring.join(" and ")+". Confirm which floor is there before budgeting."));
  box.append(list);
+ roomDetails(box,p);
  const original=check.unresolved&&reviewPage(links.unresolved,"unresolved");
  if(original)box.append(reviewLink(original.url,"Open reviewed gallery"));
  if(numbered&&!check.notes)box.append(node("p","seen","Photo order can change after review."));
@@ -915,6 +945,8 @@ function tourPreview(p){
  for(const key of alerts){
   if(key==="as_is"&&x?.topic==="as_is")continue;
   const warning=node("p","association-warning",CONDITION_ALERTS[key]);
+  if(key==="seller_credit")warning.append(reviewLink(p.url," Credit terms"));
+  if(key==="outlet_covers")warning.append(reviewLink(p.visual_review.source," Listing photos"));
   if(key==="seller_license"&&p.id==="e295ab672e511463"&&p.price===374900)
    warning.append(reviewLink("https://bmnboston.com/property/73598783/"," Seller disclosures"));
   if(key==="exterior_material"&&p.id==="a427218e2462277a"&&p.price===395900)
