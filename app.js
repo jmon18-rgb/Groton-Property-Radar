@@ -1208,7 +1208,12 @@ el("more-homes")?.addEventListener("click",()=>{
  selectView("all");
 });
 if(typeof location!=="undefined"&&typeof URLSearchParams!=="undefined"){
- const q=new URLSearchParams(location.search).get("q");
+ const params=new URLSearchParams(location.search);
+ if(params.get("view")==="checks"){
+  view="checks";
+  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
+ }
+ const q=params.get("q");
  if(q)el("search").value=q.slice(0,160);
 }
 ["search","type","sort","kitchen-filter","condition-filter"].forEach(id=>el(id).addEventListener(id==="search"?"input":"change",render));
