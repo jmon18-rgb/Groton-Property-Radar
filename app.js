@@ -131,6 +131,22 @@ const ROOM_NAMES={kitchen:"Kitchen",bathroom:"Bathroom",living:"Living area",bed
 const ROOM_LOOK={updated_appearing:"Looks updated",maintained_appearing:"Looks maintained",cosmetic_wear:"Visible wear",repair_concern:"Possible repairs"};
 const ROOM_METHOD={before:"identified before or current",paired:"less-furnished view",selected:"selected photo",gallery:"gallery reviewed"};
 const CONDITION_PARTS={kitchen_condition:"Kitchen",bath_condition:"Bathroom",living_condition:"Living and bedroom",heating_condition:"Heating",hot_water_condition:"Hot water",electrical_condition:"Electrical",roof_windows_condition:"Roof and windows",plumbing_condition:"Plumbing",association_structural:"Structure and shared costs"};
+const PHOTO_TOPICS={living_ceiling:"Check the patchy living room ceiling.",bedroom_ceiling:"Bedroom ceiling material appears to be peeling.",heating_cabinet:"Check rust-colored areas at the base of the heating cabinet.",panel_cover:"Check spotting on the electrical panel cover."};
+function photoNotes(x){
+ const n=x?.photo_notes;
+ if(!n||x.mixed_or_disclosed||!x.rooms.some(r=>r.method==="gallery"&&!r.partial)||
+    typeof n.source!=="string"||!/^https:\/\/bmnboston\.com\/property\/\d{8}\/$/.test(n.source)||
+    !Number.isInteger(n.count)||n.count<1||n.count>100||!n.topics||typeof n.topics!=="object")return null;
+ const entries=Object.entries(n.topics),seen=new Set();
+ for(const [topic,frames] of entries){
+  if(!Object.hasOwn(PHOTO_TOPICS,topic)||!Array.isArray(frames)||!frames.length||frames.length>4)return null;
+  for(const i of frames){
+   if(!Number.isInteger(i)||i<1||i>n.count||seen.has(i))return null;
+   seen.add(i);
+  }
+ }
+ return entries.length?{source:n.source,count:n.count,entries}:null;
+}
 function conditionCheck(p,scan){
  const s=currentScreen(p),x=s?.condition_check;
  if(!x||p.historical||p.photo_warning||(p.purchase_terms!=null&&(!Array.isArray(p.purchase_terms)||p.purchase_terms.length>0))||p.condition_key==="project"||p.status!=="Reported active"||
@@ -149,7 +165,7 @@ function conditionCheck(p,scan){
  const factors=new Map(s.factors.filter(f=>f&&Object.hasOwn(CONDITION_PARTS,f.id)&&Number.isFinite(f.rating)&&Number.isFinite(f.weight)&&f.weight>0).map(f=>[f.id,f]));
  const caution=rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usable=rooms.filter(r=>!r.partial&&!r.display_only).length;
- return {rooms,factors,caution,usable,unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
+ return {rooms,factors,caution,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
 }
 function conditionDecision(p,verdict,scan){
  if(!Object.hasOwn(CONDITION_OPTIONS,verdict)||!p||typeof p.id!=="string"||!p.id||
@@ -202,7 +218,7 @@ function monthlyBase(p,asOf){
 }
 function tourInfo(p){
  const s=currentScreen(p),x=s?.tour_check;
- return x&&p.shortlist&&!p.historical&&!s.later_availability&&p.status==="Reported active"&&!hasPurchaseTerms(p)&&x.observed_on===s.as_of&&Object.hasOwn(TOUR_TOPICS,x.topic)&&kitchenSource(x.source)?x:null;
+ return x&&p.shortlist&&!p.historical&&!s.later_availability&&p.status==="Reported active"&&!hasPurchaseTerms(p)&&(x.observed_on===s.as_of||(retainedReview(s,s.inventory_as_of)&&x.observed_on===s.unit_reviewed_on))&&Object.hasOwn(TOUR_TOPICS,x.topic)&&kitchenSource(x.source)?x:null;
 }
 
 function snapshotContext(c){
@@ -481,6 +497,13 @@ function conditionCard(p){
  const flooring=rooms.filter(r=>r.flooring_differs).map(r=>ROOM_NAMES[r.room].toLowerCase());
  if(flooring.length)box.append(node("p","check-warn","Flooring differs between photos of the "+flooring.join(" and ")+". Confirm which floor is there before budgeting."));
  box.append(list);
+ if(check.notes){
+  const link=node("a","kitchen-source","Review all "+check.notes.count+" listing photos ↗");
+  link.href=check.notes.source;link.target="_blank";link.rel="noopener noreferrer";
+  const cues=node("ul");
+  for(const [topic,frames] of check.notes.entries)cues.append(node("li","check-warn",(frames.length>1?"Photos ":"Photo ")+frames.join(", ")+" · "+PHOTO_TOPICS[topic]));
+  box.append(link,cues,node("p","seen","Photo numbers follow the gallery at review. Verify the cause and repair scope in person."));
+ }
  const flagged=[...factors.values()].filter(f=>f.id!=="association_structural"&&f.rating<=45).map(f=>CONDITION_PARTS[f.id]);
  if(flagged.length)box.append(node("p","check-warn","Check in person — "+flagged.join(", ")+". See the scoring details for the source and scope."));
  if(p.ownership_evidence?.closing_disclosure==="seller_reports_deck_road_fee")box.append(node("p","check-warn","The seller says they’ll pay the deck, patio and road repair fee at closing. Confirm the amount and get proof of payment."));
@@ -616,7 +639,7 @@ function card(p){
  if(!rejected){const heart=action(saved.has(p.id)?"♥":"♡","save",()=>saveItem(p.id));heart.setAttribute("aria-label",(saved.has(p.id)?"Unsave ":"Save ")+p.address);heart.setAttribute("aria-pressed",String(saved.has(p.id)));top.append(info,heart);}else top.append(info);
  c.append(gallery(p));
  c.append(top);
- if(p.listing_detail_context?.staging_disclosed)c.append(node("p","association-warning","Listing discloses virtual staging — individual edited photos remain unidentified. Judge actual before/current photos; do not assume rendered rooms are real."));
+ if(p.listing_detail_context?.staging_disclosed)c.append(node("p","association-warning","Listing discloses staging. Use identified before views and verify the finishes in person."));
  if(p.visual_review?.mixed_presentation)c.append(node("p","association-warning",p.visual_review.presentation_basis==="visual_pair_review"?"This gallery shows different setups. Use the original views when identified and verify finishes in person.":"Staging or alternate views flagged. Check the original photos for current condition."));
  const facts=node("div","facts");
  for(const f of [p.classification_review?"Condo · townhouse style":p.type,p.listing_detail_context?.cautions?.includes("studio_partition_not_separate_bedroom")?(p.beds!=null?"Provider "+p.beds+" bd; studio partition reported":"Studio-style partition reported"):p.beds!=null?p.beds+" bd":null,p.baths!=null?p.baths+" ba":null,p.sqft!=null?p.sqft.toLocaleString()+" sqft":null,p.hoa!=null?cash(p.hoa)+"/mo HOA"+(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state)?" (provider; verify)":""):p.type==="Condo"||p.type==="Townhouse"?"HOA unverified":null])if(f)facts.append(node("span","",f));c.append(facts);c.append(tourPreview(p));const panel=conditionCard(p);if(panel)c.append(panel);const research=node("details","property-research"),body=node("div","research-body");research.append(node("summary","","Property research & sources"),body);body.append(kitchenCard(p));const vr=visualReviewCard(p);if(vr)body.append(vr);const ec=evidenceCard(p);if(ec)body.append(ec);
@@ -624,14 +647,14 @@ function card(p){
  const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.after_snapshot)audit.append(node("p","seen","Claim reviewed "+ca.observed_on+" after the inventory snapshot; context only."));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);body.append(audit);}
  const ld=p.listing_detail_context;if(ld){
   const box=node("details","score-evidence"),names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure",cooking:"Cooking",outdoor:"Outdoor space",theater:"Potential theater space"};
-  const cautions={original_kitchen_baths:"Original kitchen and baths; verify condition and update budget.",carpet_replacement_suggested:"Listing suggests carpet replacement.",as_is_bath_cosmetics:"Sold as-is; listing reports cosmetic bathroom work needed.",staging_disclosed:"Some photos virtually staged; actual images not identified.",lower_level_finish_unclear:"Lower-level completion, legal use and suitability unverified.",title_or_rights_unknown:"Legal ownership and exclusive-use rights unverified.",studio_partition_not_separate_bedroom:"Listing describes studio-style sleeping space separated by a curtain; not a verified enclosed bedroom.",cosmetic_updates_suggested:"Listing suggests cosmetic updating; scope and cost unknown.",partial_renovation_unspecified:"Partial renovation reported; work completed and remaining scope unverified.",unfinished_basement:"Listing describes unfinished basement; not a verified finished theater or habitable room.",sweat_equity_reported:"Older listing describes sweat-equity opportunity; verify condition and update budget."};
-  box.append(node("summary","",ld.stale_source?"Older listing details — refresh needed":ld.after_snapshot?"Later listing details — no score change":"Dated listing details — no score change"));
+  const cautions={original_kitchen_baths:"Original kitchen and baths; verify condition and update budget.",carpet_replacement_suggested:"Listing suggests carpet replacement.",as_is_bath_cosmetics:"Sold as-is; listing reports cosmetic bathroom work needed.",staging_disclosed:"Staging disclosed. Ask which views show the current rooms.",lower_level_finish_unclear:"Lower-level completion, legal use and suitability unverified.",title_or_rights_unknown:"Legal ownership and exclusive-use rights unverified.",studio_partition_not_separate_bedroom:"Listing describes studio-style sleeping space separated by a curtain; not a verified enclosed bedroom.",cosmetic_updates_suggested:"Listing suggests cosmetic updating; scope and cost unknown.",partial_renovation_unspecified:"Partial renovation reported; work completed and remaining scope unverified.",unfinished_basement:"Listing describes unfinished basement; not a verified finished theater or habitable room.",sweat_equity_reported:"Older listing describes sweat-equity opportunity; verify condition and update budget."};
+  box.append(node("summary","",ld.stale_source?"Older listing details — refresh needed":ld.after_snapshot?"Later listing details":"Dated listing details"));
   if(ld.stale_source){box.append(node("p","association-warning","Source display is older than the current-evidence window. Historical context only — not counted in current condition or lifestyle coverage and not used for scoring."));}
   if(ld.cautions?.length){for(const k of ld.cautions)if(cautions[k])box.append(node("p","association-warning",cautions[k]));}
   for(const [k,value] of Object.entries(ld.components||{}))box.append(node("p","",(names[k]||k)+": "+value));
   for(const [k,value] of Object.entries(ld.facts||{}))box.append(node("p","",(names[k]||k)+": "+value.replaceAll("_"," ")));
   if(ld.note)box.append(node("p","seen",ld.note));
-  box.append(node("p","seen","Reviewed "+fmtDate(ld.observed_on)+"; source display date "+fmtDate(ld.source_date)+". Listing claims only; no inspection, actual photo identification, room-fit verification or additional score points."));
+  box.append(node("p","seen","Reviewed "+fmtDate(ld.observed_on)+"; source display date "+fmtDate(ld.source_date)+". Listing claims may inform the current estimate. Confirm room fit and equipment condition in person."));
   const a=node("a","kitchen-source","Dated listing source ↗");a.href=ld.source;a.target="_blank";a.rel="noopener noreferrer";box.append(a);
   if(ld.staging_source&&ld.staging_source!==ld.source){const b=node("a","kitchen-source","Prior staging disclosure ↗");b.href=ld.staging_source;b.target="_blank";b.rel="noopener noreferrer";box.append(b);}
   body.append(box);
