@@ -344,6 +344,29 @@ function myCondition(p,votes,scan){
  return v&&p.link_kind==="Matched listing"&&v.url===p.url&&v.price===p.price&&scan===v.scan&&!p.historical?v.verdict:null;
 }
 
+// Match the exporter's canonical public fields. This detects accidental
+// swaps and missing warnings, not intentional changes or bad source data.
+const crcTable=Array.from({length:256},(_,i)=>{
+ let c=i;
+ for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);
+ return c;
+});
+function conditionChecksum(s){
+ if(!Array.isArray(s?.factors)||!s.condition_check)return null;
+ const parts=[];
+ for(const f of s.factors){
+  if(!f||typeof f.id!=="string")return null;
+  if(Object.hasOwn(CONDITION_PARTS,f.id))
+   parts.push([f.id,Math.round(1000*f.rating),Math.round(1000*f.weight),f.kind,f.basis]);
+ }
+ const fields=[s.condition_check,s.review_links,s.condition_alerts,parts];
+ const raw=JSON.stringify(fields,(_,v)=>v&&typeof v==="object"&&!Array.isArray(v)?
+   Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
+   .replace(/[\x7f-\uffff]/g,ch=>"\\u"+ch.charCodeAt(0).toString(16).padStart(4,"0"));
+ let crc=-1;
+ for(let i=0;i<raw.length;i++)crc=(crc>>>8)^crcTable[(crc^raw.charCodeAt(i))&255];
+ return ((~crc)>>>0).toString(16).padStart(8,"0");
+}
 function currentScreen(p){
  const s=p?.current_screen;
  // Suppress a mismatched report everywhere, including saved verdicts and
@@ -352,7 +375,8 @@ function currentScreen(p){
   const x=s.condition_check,b=x?.subject;
   if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).length!==6||
      !["id","address","town","state","type","url"].every(k=>Object.hasOwn(b,k)&&typeof b[k]==="string"&&b[k].trim()&&b[k]===p[k])||
-     !Number.isFinite(p.price)||p.price<=0||p.price>400000||p.price!==x.matched_asking_price)return null;
+     !Number.isFinite(p.price)||p.price<=0||p.price>400000||p.price!==x.matched_asking_price||
+     typeof s.condition_checksum!=="string"||conditionChecksum(s)!==s.condition_checksum)return null;
  }
  return s?.schema==="current-screen-v1"&&[s.score,s.modeled_weight,s.documented_weight,s.estimated_weight,s.unknown_weight,s.range_low,s.range_high].every(x=>Number.isFinite(x)&&x>=0&&x<=100)&&Math.abs(s.documented_weight+s.estimated_weight+s.unknown_weight-100)<.02?s:null;
 }
@@ -552,7 +576,7 @@ function matchesType(p,type){
   ||(type==="House"&&p.classification_review?.parallel_class==="single_family")
   ||(Array.isArray(p.other_types)&&p.other_types.includes(type));
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,monthlyEvidence,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
+if(typeof module!=="undefined"&&module.exports)module.exports={conditionChecksum,matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,monthlyEvidence,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
