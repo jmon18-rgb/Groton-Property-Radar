@@ -58,7 +58,11 @@ function kitchenDisplay(p,asOf){
  if(["listing_dimensions","floor_plan"].includes(k.method)&&pair(k.dimensions_ft)&&k.status==="layout_review"){
   if(k.method==="floor_plan"&&!["kitchen_only","includes_dining"].includes(k.footprint_scope))return prior;
   const d=k.dimensions_ft;
-  return {...common,dimensions_ft:d,area_sqft:Math.round(d[0]*d[1]*10)/10,combined:k.footprint_scope==="includes_dining"};
+  const area=Math.round(d[0]*d[1]*10)/10,combined=k.footprint_scope==="includes_dining";
+  // Match kitchen_screen.py for small or narrow dedicated kitchens.
+  // Never promote a large footprint or infer the work area from a dining room.
+  const compact=!combined&&(area<100||Math.min(...d)<=8);
+  return {...common,dimensions_ft:d,area_sqft:area,combined,status:compact?"compact_review":"layout_review"};
  }
  if(["listing_layout","photo_layout"].includes(k.method)&&["compact_review","promising_layout"].includes(k.status)&&!prior?.dimensions_ft){
   if(prior?.status==="compact_review"&&k.status==="promising_layout")return prior;
@@ -184,6 +188,7 @@ const CONDITION_ALERTS={
  cooking_conflict:"The listing sources disagree on stove fuel. Verify the installed range.",
  historical_flood:"An older assessor card flags flood risk. Confirm the current building map and insurance.",
  complex_flood:"The complex has a flood history or mapped exposure. Check access and this building separately.",
+ wall_opening:"One photo shows a wall opening. Check its purpose and whether any work is unfinished.",
  prior_assessment:"An earlier listing showed a $38,000 special assessment. The later listing omits the amount. Verify the balance and who pays.",
  septic_dates:"The town recorded septic approvals in 2024. The listing reports new septic in 2025. Confirm the work and dates.",
  workshop_ceiling:"Workshop photos show uneven ceiling color and an opening near the edge. Ask for a closer look.",
@@ -216,6 +221,9 @@ function conditionAlerts(p,scan){
         s.condition_check.rooms?.some(r=>r?.method==="gallery"&&r.room===(k==="workshop_ceiling"?"living":"bedroom"))))&&
       ({prior_assessment:"4bf93b7b6f37f1e0|31 Pondview Dr|Merrimack|399000",septic_dates:"0668d902a6d03fe6|9 Old Nashua Rd #A3|Amherst|375000",
         workshop_ceiling:"a427218e2462277a|217 South St #29/96|Milford|395900",carpet_shading:"f1fcd974cc26ac3d|59 Ponemah Hill Rd #2-203|Milford|275000"})[k]===[p.id,p.address,p.town,p.price].join("|"))) &&
+    (k!=="wall_opening"||(s.unit_reviewed_on==="2026-12-31"&&p.town==="Merrimack"&&p.state==="NH"&&p.price===350000&&
+       p.hoa===385&&p.sqft===914&&p.url==="https://www.movoto.com/merrimack-nh/2-galloway-rd-36-merrimack-nh-03054/pid_fyfyvi3nih/"&&
+       s.condition_check.rooms?.some(r=>r?.method==="gallery"&&r.room==="bathroom")))&&
     (k!=="outlet_covers"||(p.id==="d7cc6cdf40f35a27"&&p.address==="18 Westford Rd #20"&&p.price===350000&&
       p.visual_review?.reviewed_on==="2026-12-30"&&p.visual_review.caption_conflict===false&&p.visual_review.mixed_presentation===false&&
       p.visual_review.source==="https://www.redfin.com/MA/Ayer/18-Westford-Rd-01432/unit-20/home/11369681"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"))&&
@@ -745,6 +753,7 @@ const FOLLOW_UP={
  historical_flood:"Can you share the current flood determination and any flood insurance requirements?",
  complex_flood:"Has flooding affected this building, the unit or its access routes?",
  parcel_flood:"Can you share a building-specific flood determination and any insurance requirements?",
+ wall_opening:"Can you explain the wall opening in the gallery, confirm whether any work remains and send a current photo?",
  prior_assessment:"Can you share the assessment notice, current ledger and written payoff for the previously listed $38,000 assessment, including who pays any balance?",
  septic_dates:"Can you share the 2024 septic approvals, confirm the scope of the 2025 work and provide the final declaration and maintenance records?",
  workshop_ceiling:"Can you send a current close-up of the workshop ceiling opening and describe any related work?",
@@ -1353,6 +1362,19 @@ function showUnmatched(q,type,kf,cf){
   note.append(link("Photos and fee details",p.mirror));
   box.append(node("p","notice","Broker listing · Unscored"),heading,facts,
     node("strong","","Check kitchen size · "+p.kitchen_ft.join(" × ")+" ft reported"),note);
+  if(p.photo_check==="galley_wall_opening"&&p.address==="2 Galloway Rd #36"&&p.town==="Merrimack"&&p.state==="NH"&&
+     p.price===350000&&p.hoa===385&&p.sqft===914&&p.beds===2&&p.baths===1&&p.kitchen_ft.join(",")==="8,6"&&
+     p.observed==="2026-12-31"&&p.listed==="2026-12-30"&&
+     p.url==="https://www.ksrjsignature.com/southern-nh-real-estate/P5121047/RES/2-galloway-road-unit-36-merrimack-nh/"&&
+     p.mirror==="https://www.movoto.com/merrimack-nh/2-galloway-rd-36-merrimack-nh-03054/pid_fyfyvi3nih/"){
+   const details=node("details","system-claims"),list=node("ul");
+   for(const line of ["Narrow galley with a pass-through. Measure space between counters.",
+       "One photo shows a wall opening. Ask what it is and whether work remains.",
+       "The furnace and water heater are visible. Ask for installation and service dates."])
+    list.append(node("li","",line));
+   details.append(node("summary","","Photo review · 23 photos · "+fmtDate(p.observed)),list);
+   box.append(details);
+  }
   box.hidden=false;
  }
  return !box.hidden;
