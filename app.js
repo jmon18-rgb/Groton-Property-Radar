@@ -303,7 +303,12 @@ function conditionCheck(p,scan){
  const caution=alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usableRooms=new Set(rooms.filter(r=>!r.partial&&!r.display_only).map(r=>r.room));
  const usable=usableRooms.size;
- return {rooms,factors,caution,alerts,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!usableRooms.has(k)),pending:!!s.later_availability||!!p.availability_note||p.availability_review?.latest?.provider_agrees===false};
+ const pending=!!s.later_availability||!!p.availability_note||p.availability_review?.latest?.provider_agrees===false;
+ const dates=x.reported_installation_years;
+ if(dates!==undefined&&(!dates||typeof dates!=="object"||Array.isArray(dates)||!Object.keys(dates).length||
+    Object.entries(dates).some(([key,year])=>!["heating","hot_water"].includes(key)||!factors.has(key+"_condition")||
+      !Number.isInteger(year)||year<1900||year>Number(s.as_of.slice(0,4)))))return null;
+ return {rooms,factors,caution,alerts,usable,years:pending?{}:dates||{},notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!usableRooms.has(k)),pending};
 }
 // Visible appearance only. Never reverse a listing caution, override an
 // availability check, infer a hidden system result, or change a score.
@@ -716,7 +721,16 @@ function repairDisclosure(p){
  if(currentDisclosure(p,ld)&&Array.isArray(ld.cautions)&&ld.cautions.includes("seller_reports_deck_road_fee")&&ld.matched_asking_price===p.price)return ld.source;
  return null;
 }
-function systemDetails(box,p,factors){
+function installationSummary(years){
+ return [["heating","heating"],["hot_water","water heater"]].filter(([k])=>years[k])
+   .map(([k,label])=>label+" "+years[k]).join(" · ");
+}
+function systemDetails(box,p,factors,years){
+ if(Object.keys(years).length){
+  box.append(node("p","seen","Reported installation years · "+installationSummary(years)+". Confirm with invoices."));
+ }else if(!p.current_screen.later_availability&&["heating_condition","hot_water_condition"].some(k=>factors.has(k))){
+  box.append(node("p","seen","No installation years confirmed in the reviewed claims."));
+ }
  const missing=["heating_condition","hot_water_condition"].filter(k=>!factors.has(k));
  if(missing.length){
   const which=missing.length===2?"heating and water heater":missing[0]==="heating_condition"?"heating system":"water heater";
@@ -886,7 +900,13 @@ function conditionQuestions(p,check){
  if(reports.some(r=>r.field==="roof_windows"&&r.text==="Caution: association roof replaced in 2006; verify capital plan"))
   ask("What does the latest reserve study say about the roof’s remaining life and funds for replacement?");
  // A seller description alone does not verify equipment history.
- if(![...check.factors.values()].some(sellerHistory))
+ if(check.years.heating&&check.years.hot_water)
+  ask("Can you share invoices for the reported "+check.years.heating+" heating system and "+check.years.hot_water+" water heater, along with service records?");
+ else if(check.years.heating)
+  ask("Can you confirm the reported "+check.years.heating+" heating installation, provide the water heater installation date and share service records for both?");
+ else if(check.years.hot_water)
+  ask("Can you confirm the reported "+check.years.hot_water+" water heater installation, provide the heating system installation date and share service records for both?");
+ else if(![...check.factors.values()].some(sellerHistory))
   ask("Can you share installation dates and service records for the heating system and water heater?");
  if(tourInfo(p)?.topic==="verify_hvac_and_photos")ask("Can you share the invoice and warranty for the heating and cooling replacement?");
  if(p.type!=="House"&&!repairDisclosure(p)&&!check.alerts.some(k=>k.endsWith("assessment")||k.endsWith("assessments")))
@@ -985,7 +1005,7 @@ function conditionCard(p){
  if(work)box.append(node("p","seen","Town permit records cover "+work+". Completion and final inspections are unconfirmed. No score credit."));
  if([...factors.values()].some(sellerHistory))
   box.append(node("p","seen","A September 2026 owner ad reported a newer furnace and water heater and new windows. Dates and current condition are unconfirmed."));
- systemDetails(box,p,factors);
+ systemDetails(box,p,factors,check.years);
  box.append(questionControl(p,check));
  box.append(node("p","seen","Photos show visible finishes only. Confirm equipment operation, hidden damage and any shared repairs in person and with records."));
  const label=node("label","condition-label","My assessment"),select=node("select");select.setAttribute("aria-label","My condition assessment for "+p.address);
@@ -1494,6 +1514,7 @@ function render(){
   if(cf==="availability")return check.pending;
   if(cf==="flags")return check.pending||check.caution||check.mixed||!!check.notes||["review","cosmetic"].includes(p.condition_key);
   if(cf==="warnings")return check.pending||check.alerts.length>0||!!repairDisclosure(p);
+  if(cf==="dated_equipment")return !!(check.years.heating||check.years.hot_water);
   if(cf==="one_equipment")return check.factors.has("heating_condition")!==check.factors.has("hot_water_condition");
   if(cf==="no_equipment")return !check.factors.has("heating_condition")&&!check.factors.has("hot_water_condition");
   if(cf==="unrated")return !vote;
@@ -1512,10 +1533,12 @@ function render(){
   el("photo-results").textContent=results.maintained+(results.maintained===1?" looks":" look")+" maintained · "+results.wear+(results.wear===1?" shows":" show")+" wear · "+results.repairs+" with possible repairs · "+results.verify+(results.verify===1?" needs":" need")+" more checks";
   const four=checks.filter(c=>c.usable===4).length;
   const some=checks.filter(c=>c.usable>0).length;
+  const dated=checks.filter(c=>c.years.heating||c.years.hot_water).length;
+  const bothDated=checks.filter(c=>c.years.heating&&c.years.hot_water).length;
   const neither=checks.filter(c=>!c.factors.has("heating_condition")&&!c.factors.has("hot_water_condition")).length;
   const one=checks.filter(c=>c.factors.has("heating_condition")!==c.factors.has("hot_water_condition")).length;
   el("condition-results").textContent=checks.length+" checked · "+some+" with usable room photos · "+four+" with all four room types · "+(checks.length-four)+" with gaps · "+checks.filter(c=>c.mixed).length+" with staging cautions. "+
-   (checks.length?"Heating and water heater history · "+neither+" missing both · "+one+" missing one. Photos can’t confirm operation.":"");
+   (checks.length?"Heating and water heater claims · "+neither+" missing both · "+one+" missing one. "+dated+" with a reported installation year · "+bothDated+" with both years.":"");
   if(checks.length&&kf==="promising_layout"){
    const unmeasured=Array.from(matchingChecks).filter(home=>!kitchenDisplay(home,scan)?.dimensions_ft).length;
    if(unmeasured)el("condition-results").textContent+=" Kitchen dimensions unavailable for "+unmeasured+" of "+checks.length+". Confirm counter space and aisle width.";
@@ -1582,7 +1605,7 @@ el("copy-feedback").addEventListener("click",async()=>{
 // Only public filter values may leave the device. Never serialize a vote,
 // personal assessment, typed note, local rejection or arbitrary query text.
 const publicChecks=[
- ["condition","condition-filter",["shortlisted","photos_maintained","photos_wear","photos_repairs","photos_verify","four","flags","warnings","availability","one_equipment","no_equipment","no_views","gaps","mixed"]],
+ ["condition","condition-filter",["shortlisted","photos_maintained","photos_wear","photos_repairs","photos_verify","four","flags","warnings","availability","dated_equipment","one_equipment","no_equipment","no_views","gaps","mixed"]],
  ["kitchen","kitchen-filter",["promising_layout","compact_review","unknown"]],
  ["type","type",["Condo","House","Townhouse"]]
 ];
