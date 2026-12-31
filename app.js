@@ -184,7 +184,7 @@ const CONDITION_ALERTS={
  cooking_conflict:"The listing sources disagree on stove fuel. Verify the installed range.",
  historical_flood:"An older assessor card flags flood risk. Confirm the current building map and insurance.",
  complex_flood:"The complex has a flood history or mapped exposure. Check access and this building separately.",
- parcel_flood:"A secondary flood map flags the parcel. Verify the building location and insurance separately.",
+ parcel_flood:"A mapped flood-risk warning applies to a parcel point. Verify the building location and insurance separately.",
  other_assessments:"Other units reported seller-paid assessments. Request this unit’s balance.",
  septic_assessment:"Another unit reported a paid septic assessment. Verify this unit’s share.",
  common_heat_outage:"Washington Park lost heat and hot water in January 2026. Verify this building’s repairs, backup and related costs.",
