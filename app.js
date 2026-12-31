@@ -644,6 +644,11 @@ function conditionQuestions(p,check){
   return lines.join("\n");
  }
  for(const key of check.alerts)if(Object.hasOwn(FOLLOW_UP,key))ask(FOLLOW_UP[key]);
+ const kitchen=kitchenDisplay(p,scan);
+ if(kitchen?.conflict)ask("The listing and floor plan give different kitchen sizes. Can you confirm the measurements and clear width between counters?");
+ else if(kitchen?.combined)ask("What are the kitchen dimensions without the dining area, including the clear width between counters?");
+ else if(!kitchen?.dimensions_ft)ask("Can you share the kitchen dimensions, usable counter length and clear width between counters?");
+ else if(kitchen.status==="compact_review")ask("How much usable counter space and clear walking space does the kitchen have?");
  if(repairDisclosure(p))ask("What is the deck, patio and road fee, and can you document the seller’s payment and any remaining balance?");
  const needed=Object.keys(ROOM_NAMES).filter(k=>!check.rooms.some(r=>r.room===k&&!r.partial&&!r.display_only&&(!check.mixed||r.method==="before")));
  if(needed.length)ask("Can you share current, unstaged photos of these rooms in this unit — "+needed.map(k=>ROOM_NAMES[k].toLowerCase()).join(", ")+"?");
@@ -690,6 +695,11 @@ function conditionCard(p){
  const result=visibleCondition(p,check);
  summary.append(node("strong","","Condition check"),node("span",result.key==="maintained"?"":"check-warn",result.label+" · "+count+"/4 room types"));
  box.append(summary);
+ const later=p.current_screen.later_availability;
+ if(pending&&later?.status==="reported_pending"&&p.current_screen.condition_check.prior_parcel_caution===true&&
+    conditionDay(later.observed_on)&&later.observed_on<=scan&&
+    Date.parse(p.current_screen.as_of)-Date.parse(later.observed_on)<=30*86400000)
+  box.append(node("p","check-warn","If this home becomes available, check flood exposure. An earlier map flagged the parcel. Confirm the building location and insurance requirements separately."));
  if(retainedReview(p.current_screen,scan))box.append(node("p","seen","Same listing and asking price. Unit evidence reviewed "+fmtDate(p.current_screen.unit_reviewed_on)+"."));
  const list=node("ul"),links=p.current_screen.review_links||{};
  let numbered=false;
