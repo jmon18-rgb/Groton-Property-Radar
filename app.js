@@ -179,6 +179,7 @@ const CONDITION_ALERTS={
  parcel_flood:"A secondary flood map flags the parcel. Verify the building location and insurance separately.",
  other_assessments:"Other units reported seller-paid assessments. Request this unit’s balance.",
  septic_assessment:"Another unit reported a paid septic assessment. Verify this unit’s share.",
+ common_heat_outage:"Washington Park lost heat and hot water in January 2026. Verify this building’s repairs, backup and related costs.",
  water_order:"A water system with this complex’s name had an administrative order. The report identified no violation. Confirm the connection and follow-up."
 };
 function conditionAlerts(p,scan){
@@ -632,6 +633,7 @@ const FOLLOW_UP={
  parcel_flood:"Can you share a building-specific flood determination and any insurance requirements?",
  other_assessments:"Can you confirm this unit’s assessment balance and any upcoming projects?",
  septic_assessment:"Does this unit have a septic assessment or outstanding balance?",
+ common_heat_outage:"Can you provide the records for boiler/hot-water repairs after January 2026, any remaining charges, and the plan for another outage?",
  water_order:"Which water system serves this unit, and are any follow-up records available for the administrative order?"
 };
 function conditionQuestions(p,check){
