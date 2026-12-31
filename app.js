@@ -954,6 +954,27 @@ function renderComparison(items){
  body.append(node("p","seen","Tap an address for details. Monthly figures include only reported HOA dues and property tax. Verify means the pair is incomplete or disputed. Financing, insurance, upkeep and utilities are separate."),table);
 }
 
+function saleHighlight(p,asOf){
+ const s=currentScreen(p),x=s?.sale_comparison;
+ if(!x||p.historical||p.status!=="Reported active"||hasPurchaseTerms(p)||s.later_availability||
+    !conditionDay(asOf)||s.inventory_as_of!==asOf||!conditionDay(s.as_of)||s.as_of<asOf||
+    s.condition_check?.matched_asking_price!==p.price||x.matched_asking_price!==p.price||x.sqft!==p.sqft||
+    ![x.matched_asking_price,x.sqft,x.median_ppsf].every(v=>Number.isFinite(v)&&v>0)||
+    !Number.isInteger(x.count)||x.count<3||x.count>6||!["close","broader"].includes(x.scope)||
+    !Number.isFinite(x.spread_pct)||x.spread_pct<0||!Number.isFinite(x.ask_vs_median_ppsf_pct)||
+    !Array.isArray(s.factors)||s.condition_alerts?.includes?.("bed_count"))return null;
+ const factors=s.factors.filter(f=>f?.id==="closed_sale_context"),f=factors[0];
+ const broad=x.scope==="broader",pct=(p.price/p.sqft/x.median_ppsf-1)*100;
+ if(factors.length!==1||f.kind!=="estimated"||!Number.isFinite(f.rating)||
+    Math.abs(x.ask_vs_median_ppsf_pct-pct)>.011||Math.abs(f.rating-Math.min(100,Math.max(0,50-2.5*pct)))>.02||
+    !String(f.basis).startsWith((broad?"Broader":"Current")+" same-town/type listing-reported sale context: "+x.count+" distinct ")||
+    (broad?![6,7.5].includes(f.weight):![10,15].includes(f.weight))||
+    x.spread_pct>(broad?(f.weight===6?45:35):(f.weight===10?65:35)))return null;
+ const studio=p.listing_detail_context?.cautions?.includes?.("studio_partition_not_separate_bedroom");
+ return cash(p.price/p.sqft)+" ask vs "+cash(x.median_ppsf)+" median per sq ft · "+x.count+(broad?" broader":" close")+
+   " matches · "+x.spread_pct.toFixed(1)+"% spread · unadjusted"+(studio?" · studio layout, verify bedroom count":"");
+}
+
 function propertyHighlights(p){
  const list=node("ul","property-highlights");
  const add=(label,value)=>{if(!value)return;const li=node("li");li.append(node("strong","",label+": "),node("span","",value));list.append(li);};
@@ -961,8 +982,10 @@ function propertyHighlights(p){
  add("Kitchen",kitchenCaption(k));
  const n=p.negotiation_context;
  if(n)add("Negotiation",[Number.isFinite(n.elapsed_days)?n.elapsed_days+" calendar days since listed":null,Number.isFinite(n.cut_count)?n.cut_count+" price cut"+(n.cut_count===1?"":"s"):null,n.cut_pct?n.cut_pct+"% net reduction":null,n.required_cut?cash(n.required_cut)+" cut needed to meet ceiling":null].filter(Boolean).join(" · "));
- const cp=p.comp_review;
- if(cp?.count)add("Snapshot sales",cp.count+" matched sales"+(Number.isFinite(cp.ask_vs_median_ppsf_pct)?" · ask "+(cp.ask_vs_median_ppsf_pct>0?"+":"")+cp.ask_vs_median_ppsf_pct+"% vs sample $/sqft (unadjusted)":""));
+ const cp=p.comp_review,sale=saleHighlight(p,scan);
+ if(sale)add("Sales used in score",sale);
+ else if(cp?.count&&(!p.current_screen||(!p.current_screen.later_availability&&p.current_screen.inventory_as_of===scan&&
+   p.current_screen.condition_check?.matched_asking_price===p.price&&p.current_screen.factors?.some?.(f=>f?.id==="closed_sale_context"&&f.basis?.startsWith?.("Earlier size/form-matched")))))add("Snapshot sales",cp.count+" matched sales"+(Number.isFinite(cp.ask_vs_median_ppsf_pct)?" · ask "+(cp.ask_vs_median_ppsf_pct>0?"+":"")+cp.ask_vs_median_ppsf_pct+"% vs sample $/sqft (unadjusted)":""));
  const h=p.heating_context;
  if(h)add("Heat / tax",[h.heat?h.heat.replaceAll("_"," "):"Heat unknown",h.heat_included===true?"heat included in HOA":h.heat_included===false?"heat not listed as included":null,Number.isFinite(h.annual_tax)?cash(h.annual_tax/12)+"/mo tax ("+h.tax_year+")":null].filter(Boolean).join(" · "));
  const sc=p.school_context;if(sc)add("Schools",sc.district+" · "+sc.rate+"% graduation ("+sc.year+")");
@@ -1027,7 +1050,7 @@ function card(p,expandCheck=false){
  if(cl){const box=node("details","score-evidence");box.append(node("summary","","Condo listing · townhouse architecture"));box.append(node("p","seen","Legal ownership, association maintenance duties and title are not verified. Cost scenarios retain the broader townhouse maintenance and insurance ranges."));for(const [name,url] of [["Listing class and style",cl.class_source],["Dated listing",cl.dated_source],...(cl.alternate_source?[["Condo listing",cl.alternate_source]]:[])]){const a=node("a","kitchen-source",name+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}body.append(box);}
  const cr=p.comp_review;
  if(cr&&Number.isFinite(cr.count)&&cr.count>0){
-   const detail=node("details","score-evidence");detail.append(node("summary","",cr.count+(cr.form_matched?" same-form listing-reported comparison":" listing-reported comparison")+(cr.count===1?"":"s")+(cr.scope==="same_town_form"?" · same town, different street":" · "+cr.same_street+" same street")));
+   const detail=node("details","score-evidence");detail.append(node("summary","","Original sale sample · "+cr.count+(cr.form_matched?" same-form listing-reported comparison":" listing-reported comparison")+(cr.count===1?"":"s")+(cr.scope==="same_town_form"?" · same town, different street":" · "+cr.same_street+" same street")));
    detail.append(node("p","","Asking $/sq ft "+(cr.ask_vs_median_ppsf_pct>=0?"+":"")+cr.ask_vs_median_ppsf_pct+"% relative to sample median."));
    if(cr.count>=3&&!cr.form_matched)detail.append(node("p","","Size-scaled sample median "+cash(cr.reference_price)+" · observed sample range "+cash(cr.sample_low)+"–"+cash(cr.sample_high)+". This is not a valuation interval."));
    if(cr.form_matched)detail.append(node("p","seen","Architectural form matched; title and association obligations unverified. Context only, not valuation points."));
