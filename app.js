@@ -532,6 +532,48 @@ function townPreferenceDetail(ctx){
 function reviewLink(url,label){
  const a=node("a","kitchen-source",label+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
 }
+function currentDisclosure(p,record){
+ const s=currentScreen(p);
+ if(!s||!record||record.stale_source||s.later_availability||p.historical||p.status!=="Reported active"||
+    p.link_kind!=="Matched listing"||s.inventory_as_of!==scan||!conditionDay(s.as_of)||
+    (record.matched_asking_price!=null&&record.matched_asking_price!==p.price))return false;
+ const recent=d=>conditionDay(d)&&d<=s.as_of&&Date.parse(s.as_of)-Date.parse(d)<=30*86400000;
+ return recent(record.observed_on)&&(!record.source_date||recent(record.source_date));
+}
+function repairDisclosure(p){
+ const ld=p.listing_detail_context;
+ if(p.ownership_evidence?.closing_disclosure==="seller_reports_deck_road_fee")return p.ownership_evidence.closing_disclosure_source;
+ if(currentDisclosure(p,ld)&&Array.isArray(ld.cautions)&&ld.cautions.includes("seller_reports_deck_road_fee")&&ld.matched_asking_price===p.price)return ld.source;
+ return null;
+}
+function systemDetails(box,p,factors){
+ const missing=["heating_condition","hot_water_condition"].filter(k=>!factors.has(k));
+ if(missing.length){
+  const which=missing.length===2?"heating and water heater":missing[0]==="heating_condition"?"heating system":"water heater";
+  box.append(node("p","seen","Ask for "+which+" installation dates and service records."));
+ }
+ const systems=Object.keys(CONDITION_PARTS).slice(3,8);
+ for(const [state,title] of [[true,"Some condition evidence"],[false,"Condition unverified"]]){
+  const parts=systems.filter(k=>factors.has(k)===state).map(k=>CONDITION_PARTS[k]);
+  if(parts.length)box.append(node("p","seen",title+" — "+parts.join(", ")+"."));
+ }
+ const claims=new Map();
+ for(const rec of [p.listing_detail_context,p.component_audit]){
+  if(!currentDisclosure(p,rec))continue;
+  for(const k of systems){
+   const field=k==="plumbing_condition"?"plumbing_structure":k.replace("_condition","");
+   const claim=rec.components?.[field];
+   if(factors.has(k)||typeof claim!=="string"||!claim.trim()||claims.has(claim))continue;
+   claims.set(claim,(field==="plumbing_structure"?"Plumbing or structure":CONDITION_PARTS[k])+" · "+claim+" ("+fmtDate(rec.observed_on)+")");
+  }
+ }
+ if(claims.size){
+  const details=node("details","system-claims"),list=node("ul");
+  details.append(node("summary","","What the listing reports about unverified systems"));
+  for(const text of claims.values())list.append(node("li","",text));
+  details.append(list);box.append(details);
+ }
+}
 function conditionCard(p){
  const check=conditionCheck(p,scan);
  if(!check)return null;
@@ -577,16 +619,10 @@ function conditionCard(p){
  }
  const flagged=[...factors.values()].filter(f=>f.id!=="association_structural"&&f.rating<=45).map(f=>CONDITION_PARTS[f.id]);
  if(flagged.length)box.append(node("p","check-warn","Check in person — "+flagged.join(", ")+". See the scoring details for the source and scope."));
- if(p.ownership_evidence?.closing_disclosure==="seller_reports_deck_road_fee")box.append(node("p","check-warn","The seller says they’ll pay the deck, patio and road repair fee at closing. Confirm the amount and get proof of payment."));
+ if(repairDisclosure(p))box.append(node("p","check-warn","The seller says they’ll pay the deck, patio and road repair fee at closing. Confirm the amount and get proof of payment."));
  const historical=[...factors.values()].filter(f=>/^Prior exact-unit listing for the \d{4}-\d{2}-\d{2} sale reported /.test(f.basis));
  for(const f of historical)box.append(node("p","check-warn",CONDITION_PARTS[f.id]+" — "+f.basis));
- if(!factors.has("heating_condition")&&!factors.has("hot_water_condition"))
-  box.append(node("p","seen","Ask for heating and water heater installation dates and service records. Room photos cannot confirm either system works."));
- const systems=Object.keys(CONDITION_PARTS).slice(3,8);
- for(const [state,title] of [[true,"Some records or listing evidence"],[false,"No system evidence"]]){
-  const parts=systems.filter(k=>factors.has(k)===state).map(k=>CONDITION_PARTS[k]);
-  if(parts.length)box.append(node("p","seen",title+" — "+parts.join(", ")+"."));
- }
+ systemDetails(box,p,factors);
  box.append(node("p","seen","Photos show visible finishes only. Confirm equipment operation, hidden damage and any shared repairs in person and with records."));
  const label=node("label","condition-label","My assessment"),select=node("select");select.setAttribute("aria-label","My condition assessment for "+p.address);
  for(const [v,txt] of Object.entries({"":"No assessment",...CONDITION_OPTIONS})){const option=node("option","",txt);option.value=v;select.append(option);}
@@ -650,7 +686,17 @@ function tourPreview(p){
   const a=node("a","kitchen-source","Advertised at this price on "+fmtDate(x.observed_on)+" ↗");
   a.href=x.source;a.target="_blank";a.rel="noopener noreferrer";
   box.append(check,a,node("div","seen","Source updated "+fmtDate(x.source_date)+". Confirm showings."));
- }else if(p.component_audit?.caution)box.append(node("p","tour-check",p.component_audit.caution));
+ }
+ const caution=p.component_audit?.caution;
+ if(caution&&(!x||currentDisclosure(p,p.component_audit))&&(!x||caution!==TOUR_TOPICS[x.topic]))box.append(node("p","tour-check",caution));
+ const fee=repairDisclosure(p);
+ if(fee){
+  const warning=node("p","association-warning","Seller says they will pay the deck, patio and road fee at closing. Verify the balance and ask for proof of payment. ");
+  if(typeof fee==="string"&&/^https:\/\//.test(fee)){
+   const a=node("a","kitchen-source","Seller disclosure ↗");a.href=fee;a.target="_blank";a.rel="noopener noreferrer";warning.append(a);
+  }
+  box.append(warning);
+ }
  return box;
 }
 
@@ -698,7 +744,7 @@ function propertyHighlights(p){
  if(["conflicting","stale_conflict"].includes(p.ownership_evidence?.fee_state))add("Cost caution","HOA fee discrepancy — verify");
  const own=p.ownership_evidence;
  if(own?.fee_state==="prior_source_differs"&&Number.isFinite(own.alternate_fee_claim))add("Dues","Another listing shows "+cash(own.alternate_fee_claim)+"/mo. Confirm the current amount.");
- if(own?.closing_disclosure==="seller_reports_deck_road_fee")add("At closing","Seller reportedly pays the extra deck, patio and road repair fee. Verify payment and any balance.");
+ if(repairDisclosure(p))add("At closing","Seller reportedly pays the extra deck, patio and road repair fee. Verify payment and any balance.");
  if(p.ownership_evidence?.additional_fee_claims?.length)add("Cost caution","Additional fee claims — verify buyer liability");
  if(p.availability_note)add("Availability",p.availability_note);
  else if(p.availability_review?.latest?.provider_agrees===false)add("Availability","Provider/source discrepancy — verify");
@@ -720,7 +766,7 @@ function card(p){
  const ca=p.component_audit;if(ca){const audit=node("details","score-evidence");audit.append(node("summary","",ca.documented+"/"+ca.total+" condition component groups documented"));const names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure"};for(const [k,label] of Object.entries(names))audit.append(node("p","",label+": "+(ca.components[k]||"Unknown")));if(ca.after_snapshot)audit.append(node("p","seen","Claim reviewed "+ca.observed_on+" after the inventory snapshot; context only."));if(ca.caution)audit.append(node("p","",ca.caution));audit.append(node("p","seen","Listing claims only; not an inspection or visual assessment."));const a=node("a","kitchen-source","Source disclosure");a.href=ca.source;a.target="_blank";a.rel="noopener noreferrer";audit.append(a);body.append(audit);}
  const ld=p.listing_detail_context;if(ld){
   const box=node("details","score-evidence"),names={kitchen:"Kitchen",bathroom:"Bathroom",floors_walls:"Floors / walls",heating:"Heating",hot_water:"Hot water",electrical:"Electrical",roof_windows:"Roof / windows",plumbing_structure:"Plumbing / structure",cooking:"Cooking",outdoor:"Outdoor space",theater:"Potential theater space"};
-  const cautions={original_kitchen_baths:"Original kitchen and baths; verify condition and update budget.",carpet_replacement_suggested:"Listing suggests carpet replacement.",as_is_bath_cosmetics:"Sold as-is; listing reports cosmetic bathroom work needed.",staging_disclosed:"Staging disclosed. Ask which views show the current rooms.",lower_level_finish_unclear:"Lower-level completion, legal use and suitability unverified.",title_or_rights_unknown:"Legal ownership and exclusive-use rights unverified.",studio_partition_not_separate_bedroom:"Listing describes studio-style sleeping space separated by a curtain; not a verified enclosed bedroom.",cosmetic_updates_suggested:"Listing suggests cosmetic updating; scope and cost unknown.",partial_renovation_unspecified:"Partial renovation reported; work completed and remaining scope unverified.",unfinished_basement:"Listing describes unfinished basement; not a verified finished theater or habitable room.",sweat_equity_reported:"Older listing describes sweat-equity opportunity; verify condition and update budget."};
+  const cautions={seller_reports_deck_road_fee:"Check the repair fee balance and proof of payment at closing.",original_kitchen_baths:"Original kitchen and baths; verify condition and update budget.",carpet_replacement_suggested:"Listing suggests carpet replacement.",as_is_bath_cosmetics:"Sold as-is; listing reports cosmetic bathroom work needed.",staging_disclosed:"Staging disclosed. Ask which views show the current rooms.",lower_level_finish_unclear:"Lower-level completion, legal use and suitability unverified.",title_or_rights_unknown:"Legal ownership and exclusive-use rights unverified.",studio_partition_not_separate_bedroom:"Listing describes studio-style sleeping space separated by a curtain; not a verified enclosed bedroom.",cosmetic_updates_suggested:"Listing suggests cosmetic updating; scope and cost unknown.",partial_renovation_unspecified:"Partial renovation reported; work completed and remaining scope unverified.",unfinished_basement:"Listing describes unfinished basement; not a verified finished theater or habitable room.",sweat_equity_reported:"Older listing describes sweat-equity opportunity; verify condition and update budget."};
   box.append(node("summary","",ld.stale_source?"Older listing details — refresh needed":ld.after_snapshot?"Later listing details":"Dated listing details"));
   if(ld.stale_source){box.append(node("p","association-warning","Source display is older than the current-evidence window. Historical context only — not counted in current condition or lifestyle coverage and not used for scoring."));}
   if(ld.cautions?.length){for(const k of ld.cautions)if(cautions[k])box.append(node("p","association-warning",cautions[k]));}
