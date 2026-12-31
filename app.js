@@ -244,6 +244,10 @@ function conditionAlerts(p,scan){
       p.url==="https://laerrealty.rewsllc.com/ma-real-estate/groton/15d-brookfield-drive-15d-mls-73603548"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-29"))&&
     (k!=="seller_license"||(p.id==="e295ab672e511463"&&p.price===374900&&p.address==="142 Wellman Ave #142"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-30"))))];
 }
+function essentialRepair(p){
+ // The export also carries this controlled label on unscored cards.
+ return p.condition_key==="review"&&p.condition==="Essential repair indicated — verify scope";
+}
 function conditionCheck(p,scan){
  const s=currentScreen(p),x=s?.condition_check;
  if(!x||!conditionDay(scan)||!conditionDay(s.as_of)||s.as_of<scan||p.historical||p.photo_warning||(p.purchase_terms!=null&&(!Array.isArray(p.purchase_terms)||p.purchase_terms.length>0))||p.condition_key==="project"||p.status!=="Reported active"||
@@ -300,7 +304,7 @@ function conditionCheck(p,scan){
  if(s.groups&&(!group||group.total!==20||!Number.isFinite(group.modeled)||
     Math.abs(group.modeled-[...factors.values()].reduce((n,f)=>n+f.weight,0))>.00051))return null;
  const alerts=conditionAlerts(p,scan);
- const caution=alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
+ const caution=essentialRepair(p)||alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
  const usableRooms=new Set(rooms.filter(r=>!r.partial&&!r.display_only).map(r=>r.room));
  const usable=usableRooms.size;
  const pending=!!s.later_availability||!!p.availability_note||p.availability_review?.latest?.provider_agrees===false;
@@ -408,6 +412,7 @@ function validateScreen(p){
   if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).length!==6||
      !["id","address","town","state","type","url"].every(k=>Object.hasOwn(b,k)&&typeof b[k]==="string"&&b[k].trim()&&b[k]===p[k])||
      !Number.isFinite(p.price)||p.price<=0||p.price>400000||p.price!==x.matched_asking_price||
+     ("essential_repair" in x&&x.essential_repair!==true)||essentialRepair(p)!==(x.essential_repair===true)||
      typeof s.condition_checksum!=="string"||conditionChecksum(s)!==s.condition_checksum)return null;
  }
  return s?.schema==="current-screen-v1"&&[s.score,s.modeled_weight,s.documented_weight,s.estimated_weight,s.unknown_weight,s.range_low,s.range_high].every(x=>Number.isFinite(x)&&x>=0&&x<=100)&&Math.abs(s.documented_weight+s.estimated_weight+s.unknown_weight-100)<.02?s:null;
@@ -890,6 +895,7 @@ function conditionQuestions(p,check){
   ask("Is this exact unit still available for sale and showings?");
   return lines.join("\n");
  }
+ if(essentialRepair(p))ask("Which essential repairs are outstanding? Can you provide the inspection report, estimates and receipts for completed work?");
  for(const key of check.alerts)if(Object.hasOwn(FOLLOW_UP,key))ask(FOLLOW_UP[key]);
  if(check.alerts.some(key=>Object.hasOwn(WASHINGTON_MATCH,key)))
   ask("Can you provide the current condo rules, including in-unit laundry and who pays for window, slider and wall AC repairs?");
@@ -968,6 +974,7 @@ function conditionCard(p){
  summary.append(node("strong","","Condition check"),node("span",result.key==="maintained"?"":"check-warn",result.label+" · "+count+"/4 room types"));
  const reminder=previous?node("p","check-warn","Earlier pick: "+CONDITION_OPTIONS[previous.verdict]+". "+(previous.evidence?"Condition evidence changed.":"This pick predates evidence tracking.")+" Review and choose again."):null;
  const changed=previous?node("span","check-warn","Recheck my pick"):null;
+ if(essentialRepair(p))summary.append(node("span","check-warn","Essential repair reported"));
  if(previous)summary.append(changed);
  box.append(summary);
  if(previous)box.append(reminder);
@@ -1409,6 +1416,7 @@ function card(p,expandCheck=false){
   tag(p.photo_warning?"Verify actual unit photos":p.condition_key==="project"?"Project · condition ungraded":"Condition ungraded","warn");
  badge.setAttribute("data-condition-status",visible?.key||"ungraded");
  tags.append(badge,tag(p.status,p.status==="Reported active"?"":"warn"));
+ if(essentialRepair(p))tags.append(tag("Essential repair reported · verify scope","risk"));
  if(p.historical)tags.append(tag("Not in latest scan","warn"));
  c.append(tags);
  const current=currentScreen(p);
@@ -1552,7 +1560,7 @@ function drawInventory(){
   if(cf==="mixed")return check.mixed;
   if(cf==="availability")return check.pending;
   if(cf==="flags")return check.pending||check.caution||check.mixed||!!check.notes||["review","cosmetic"].includes(p.condition_key);
-  if(cf==="warnings")return check.pending||check.alerts.length>0||!!repairDisclosure(p);
+  if(cf==="warnings")return essentialRepair(p)||check.pending||check.alerts.length>0||!!repairDisclosure(p);
   if(cf==="dated_equipment")return !!(check.years.heating||check.years.hot_water);
   if(cf==="one_equipment")return check.factors.has("heating_condition")!==check.factors.has("hot_water_condition");
   if(cf==="no_equipment")return !check.factors.has("heating_condition")&&!check.factors.has("hot_water_condition");
