@@ -417,6 +417,32 @@ function validateScreen(p){
  }
  return s?.schema==="current-screen-v1"&&[s.score,s.modeled_weight,s.documented_weight,s.estimated_weight,s.unknown_weight,s.range_low,s.range_high].every(x=>Number.isFinite(x)&&x>=0&&x<=100)&&Math.abs(s.documented_weight+s.estimated_weight+s.unknown_weight-100)<.02?s:null;
 }
+// Separate personal-fit rank: 20 points for garden potential and 80 for all
+// other existing criteria. This intentionally does not modify the evidence
+// model, original scores, buying gates, or historical coverage denominators.
+// Missing outdoor evidence earns no *ranking* bonus, not a claim of absence.
+function gardenPriorityFit(p,asOf){
+ const s=currentScreen(p);
+ if(!s||s.model_version!=="3.4-current-preview"||p.historical||p.status!=="Reported active"||
+    hasPurchaseTerms(p)||s.later_availability||p.availability_note||p.availability_review?.latest?.provider_agrees===false||
+    !conditionDay(asOf)||s.inventory_as_of!==asOf||!conditionDay(s.as_of)||s.as_of<asOf||
+    !Array.isArray(s.factors)||s.groups?.lifestyle?.total!==10)return null;
+ const matches=s.factors.filter(f=>f?.id==="outdoor");
+ if(matches.length>1)return null;
+ const f=matches[0];
+ if(f&&(!Number.isFinite(f.weight)||f.weight<=0||f.weight>2||
+        !Number.isFinite(f.rating)||f.rating<0||f.rating>100||
+        !["documented","estimated"].includes(f.kind)||typeof f.basis!=="string"||!f.basis.trim()))return null;
+ const w=f?.weight??0,r=f?.rating??0;
+ // Remove the old two-point midpoint contribution, including its unknown
+ // portion, before applying the new allocation. No double count.
+ const baseOutdoor=w*r/100+(2-w)/2;
+ const gardenPoints=10*w*r/100;
+ const remaining=Math.max(0,Math.min(98,s.score-baseOutdoor));
+ const score=Math.max(0,Math.min(100,remaining*80/98+gardenPoints));
+ return {score:Math.round(score*10)/10,points:Math.round(gardenPoints*10)/10,original:s.score,
+   state:f&&r>0?(w===2?"reported":"limited"):"unverified",basis:f?.basis??null};
+}
 const TOUR_TOPICS={
  verify_hvac_and_photos:"Request unstaged room photos and the invoice and warranty for the reported heating and cooling replacement.",
  included_utilities:"Confirm heat, hot water, water and sewer are in the fee.",
@@ -613,7 +639,7 @@ function matchesType(p,type){
   ||(type==="House"&&p.classification_review?.parallel_class==="single_family")
   ||(Array.isArray(p.other_types)&&p.other_types.includes(type));
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={conditionChecksum,matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,monthlyEvidence,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
+if(typeof module!=="undefined"&&module.exports)module.exports={gardenPriorityFit,conditionChecksum,matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,monthlyEvidence,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -1165,13 +1191,14 @@ function renderComparison(items){
    parent.append(line);
  };
  const table=node("table","compare-table"),thead=node("thead"),tbody=node("tbody");
- row(thead,["Home","Ask","HOA + tax /mo","Score"],true);
+ row(thead,["Home","Ask","HOA + tax /mo","Garden fit"],true);
  for(const p of visible){
   const m=monthlyBase(p,scan),s=currentScreen(p),k=kitchenDisplay(p,scan);
   const link=node("a","compare-link",p.address);link.href="#home-"+p.id;
   const name=node("div");name.append(link,node("div","seen",p.town+" · "+kitchenCaption(k,true)));
   if(s.later_availability||p.availability_note||p.availability_review?.latest?.provider_agrees===false)name.append(node("div","association-warning","Check status"));
-  row(tbody,[name,cash(p.price),m?cash(m.total):"Verify",s.score.toFixed(1)]);
+  const g=gardenPriorityFit(p,scan);
+  row(tbody,[name,cash(p.price),m?cash(m.total):"Verify",g?g.score.toFixed(1):"Not ranked"]);
  }
  table.append(thead,tbody);
  body.append(node("p","seen","Tap an address for details. Monthly figures include only reported HOA dues and property tax. Verify means the pair is incomplete or disputed. Financing, insurance, upkeep and utilities are separate."),table);
@@ -1425,10 +1452,18 @@ function card(p,expandCheck=false){
    const pending=later?.status==="reported_pending"&&/^\d{4}-\d{2}-\d{2}$/.test(later.observed_on)&&typeof later.source==="string"&&later.source.startsWith("https://");
    if(later?.status==="availability_disputed")c.append(node("p","association-warning","Listing sites disagree on availability. Confirm the current listing with the agent before touring."));
    if(pending){const warning=node("p","association-warning",(later.observed_on>scan?"Later exact listing reports pending (":"Listing reported pending (")+fmtDate(later.observed_on)+"). Verify availability before pursuing; kept in the frozen scan coverage, not confirmed active. ");const source=node("a","kitchen-source","Source ↗");source.href=later.source;source.target="_blank";source.rel="noopener noreferrer";warning.append(source);c.append(warning);}
-   const score=node("div","score",current.score.toFixed(1)+"/100 ");score.append(node("small","",pending?"Frozen-cohort provisional screening score":"Current provisional screening score"));c.append(score);
+   const garden=gardenPriorityFit(p,scan);
+   const score=node("div","score",(garden?garden.score:current.score).toFixed(1)+"/100 ");score.append(node("small","",garden?"Garden-priority fit":pending?"Frozen-cohort provisional screening score":"Current provisional screening score"));c.append(score);
+   if(garden){
+     c.append(node("p","seen",garden.state==="reported"?"Outdoor space reported · "+garden.points.toFixed(1)+"/20 garden-potential points":garden.state==="limited"?"Limited outdoor-space evidence · "+garden.points.toFixed(1)+"/20 garden-potential points":"Garden potential unverified · no ranking bonus"));
+   }
    const details=node("details","score-evidence");
    details.append(node("summary","",current.modeled_weight.toFixed(1)+"% of rubric modeled · "+current.unknown_weight.toFixed(1)+"% unknown"));
    details.append(node("p","","Current as of "+fmtDate(current.as_of)+" · "+current.documented_weight.toFixed(1)+"% source-documented inputs, "+current.estimated_weight.toFixed(1)+"% estimated preferences/proxies. Unverified criteria are not coverage."));
+   if(garden){
+     details.append(node("p","","Original screening score: "+current.score.toFixed(1)+"/100. Personal fit uses 20 points for reported outdoor garden potential and 80 for remaining criteria. Missing garden evidence receives no ranking bonus; it is not proof of absence."));
+     details.append(node("p","seen","Verify usable deck/yard area, direct sunlight, unit-specific access, condo gardening rules and safe container placement. "+(garden.basis||"No usable outdoor-space evidence yet.")));
+   }
    details.append(node("p","","Conditional range: "+current.range_low.toFixed(1)+"–"+current.range_high.toFixed(1)+"/100. Midpoint for sorting, not an appraisal, inspection, or purchase recommendation. Existing holds and shortlist criteria are unchanged."));
    const names={town:"Town & commute",value:"Relative value",condition:"Condition",cost:"Carrying cost",lifestyle:"Lifestyle"};
    for(const [key,label] of Object.entries(names)){const g=current.groups?.[key];if(g&&Number.isFinite(g.modeled)&&Number.isFinite(g.total))details.append(node("p","seen",label+": "+g.modeled.toFixed(1)+" / "+g.total+" rubric points modeled"));}
@@ -1600,7 +1635,11 @@ function drawInventory(){
  // still searchable, but cannot displace an ordinary lead in the opening view.
  const tier=p=>p.status!=="Reported active"||hasPurchaseTerms(p)||currentScreen(p)?.later_availability?2:p.shortlist?0:1;
  const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.score??b.score??b.review_score??-1)-(currentScreen(a)?.score??a.score??a.review_score??-1)||a.price-b.price;
- items.sort((a,b)=>sort==="monthly"?((monthlyBase(a,scan)?.total??Infinity)-(monthlyBase(b,scan)?.total??Infinity)||byScore(a,b)):sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?(view==="all"?tier(a)-tier(b):Number(b.shortlist)-Number(a.shortlist))||kitchenPriority(a,currentVote(a,kitchenVotes),scan)-kitchenPriority(b,currentVote(b,kitchenVotes),scan)||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.modeled_weight??(b.score_context??b.review_context)?.modeled_weight??0)-(currentScreen(a)?.modeled_weight??(a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):byScore(a,b));
+  const byGarden=(a,b)=>{
+   const ga=gardenPriorityFit(a,scan),gb=gardenPriorityFit(b,scan);
+   return Number(!ga)-Number(!gb)||(gb?.score??-1)-(ga?.score??-1)||byScore(a,b);
+  };
+ items.sort((a,b)=>sort==="monthly"?((monthlyBase(a,scan)?.total??Infinity)-(monthlyBase(b,scan)?.total??Infinity)||byScore(a,b)):sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?(view==="all"?tier(a)-tier(b):Number(b.shortlist)-Number(a.shortlist))||kitchenPriority(a,currentVote(a,kitchenVotes),scan)-kitchenPriority(b,currentVote(b,kitchenVotes),scan)||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.modeled_weight??(b.score_context??b.review_context)?.modeled_weight??0)-(currentScreen(a)?.modeled_weight??(a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):sort==="garden"?byGarden(a,b):byScore(a,b));
  renderComparison(items);
  const number=el("showing-count");if(number)number.textContent=items.length+(items.length===1?" home":" homes");
  el("resultcount").textContent=items.length+" "+(items.length===1?"property":"properties")+" · "+items.filter(p=>listingPhotos(p).length||personalPhotos(p,photoPack).length).length+" with inline photo references · "+items.filter(p=>sourceGallery(p)).length+" categorized galleries · "+items.filter(p=>kitchenDisplay(p,scan)).length+" with kitchen evidence · "+items.filter(p=>p.visual_review?.visual_coverage>0).length+" interior visual audits · "+items.filter(p=>Number.isFinite(p.score)||Number.isFinite(p.review_score)).length+" with screening/review scores";
