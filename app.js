@@ -210,6 +210,7 @@ function conditionCheck(p,scan){
  const s=currentScreen(p),x=s?.condition_check;
  if(!x||!conditionDay(scan)||!conditionDay(s.as_of)||s.as_of<scan||p.historical||p.photo_warning||(p.purchase_terms!=null&&(!Array.isArray(p.purchase_terms)||p.purchase_terms.length>0))||p.condition_key==="project"||p.status!=="Reported active"||
     p.link_kind!=="Matched listing"||s.inventory_as_of!==scan||x.matched_asking_price!==p.price||
+    ("unit_reviewed_on" in s&&!retainedReview(s,scan))||
     typeof x.mixed_or_disclosed!=="boolean"||!Array.isArray(x.rooms)||!Array.isArray(s.factors))return null;
  if("unresolved_frames" in x&&(!x.mixed_or_disclosed||x.rooms.length||!Number.isInteger(x.unresolved_frames)||x.unresolved_frames<2||x.unresolved_frames>100))return null;
  const seen=new Set(),rooms=[];
@@ -224,6 +225,14 @@ function conditionCheck(p,scan){
      r.observed_on>s.as_of||Date.parse(s.as_of)-Date.parse(r.observed_on)>60*86400000||
      ("flooring_differs" in r&&(r.flooring_differs!==true||!x.mixed_or_disclosed||r.method!=="paired"||!["living","kitchen"].includes(r.room)))||
      (x.mixed_or_disclosed&&!["paired","before"].includes(r.method)))return null;
+  // A secondary caption conflict can never supply a grade on its own.
+  // The only usable exception is a specifically identified source view.
+  const review=p.visual_review;
+  if(review?.caption_conflict&&r.method==="paired"&&!r.display_only)return null;
+  if(review?.caption_conflict&&r.method==="before"&&
+     (!Array.isArray(review.current_room_types)||!review.current_room_types.includes(r.room)||
+      !Array.isArray(review.rooms)||!review.rooms.some(v=>v?.room===r.room&&v.appearance===r.appearance&&
+       ["before","current"].includes(v.presentation)&&!v.partial&&!v.altered&&!v.display_only)))return null;
   seen.add(r.room);rooms.push(r);
  }
  // A duplicate could erase a warning. Reject damaged condition data instead
@@ -242,8 +251,9 @@ function conditionCheck(p,scan){
  }
  const alerts=conditionAlerts(p,scan);
  const caution=alerts.length>0||rooms.some(r=>r.flooring_differs||["cosmetic_wear","repair_concern"].includes(r.appearance))||[...factors.values()].some(f=>f.id!=="association_structural"&&f.rating<=45);
- const usable=rooms.filter(r=>!r.partial&&!r.display_only).length;
- return {rooms,factors,caution,alerts,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!seen.has(k)),pending:!!s.later_availability};
+ const usableRooms=new Set(rooms.filter(r=>!r.partial&&!r.display_only).map(r=>r.room));
+ const usable=usableRooms.size;
+ return {rooms,factors,caution,alerts,usable,notes:photoNotes(x),unresolved:x.unresolved_frames,mixed:x.mixed_or_disclosed,missing:Object.keys(ROOM_NAMES).filter(k=>!usableRooms.has(k)),pending:!!s.later_availability};
 }
 // Visible appearance only. Never reverse a listing caution, override an
 // availability check, infer a hidden system result, or change a score.
