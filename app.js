@@ -170,6 +170,7 @@ function conditionDay(day){
  return typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
 }
 const CONDITION_ALERTS={
+ seller_license:"The sellers report that closing depends on their receipt of a license to sell. Confirm timing.",
  exterior_material:"The listing mentions asbestos among the exterior materials. The material, location and condition are unconfirmed.",
  electrical_conflict:"Electrical reports conflict. Verify the panel and service rating.",
  as_is:"The listing reports an as-is sale. Confirm which repairs and appliances you would take on.",
@@ -194,7 +195,8 @@ function conditionAlerts(p,scan){
  if(!Array.isArray(a)||s.later_availability||p.historical||p.status!=="Reported active"||p.link_kind!=="Matched listing"||
     s.condition_check?.matched_asking_price!==p.price||!conditionDay(scan)||s.inventory_as_of!==scan||
     !conditionDay(s.as_of)||s.as_of<scan||("unit_reviewed_on" in s&&!retainedReview(s,scan)))return [];
- return [...new Set(a.filter(k=>typeof k==="string"&&Object.hasOwn(CONDITION_ALERTS,k)))];
+ return [...new Set(a.filter(k=>typeof k==="string"&&Object.hasOwn(CONDITION_ALERTS,k)&&
+    (k!=="seller_license"||(p.id==="e295ab672e511463"&&p.price===374900&&p.address==="142 Wellman Ave #142"&&s.as_of>="2026-12-31"&&s.as_of<="2027-01-30"))))];
 }
 function conditionCheck(p,scan){
  const s=currentScreen(p),x=s?.condition_check;
@@ -667,6 +669,7 @@ function systemReports(p){
  return reports;
 }
 const FOLLOW_UP={
+ seller_license:"Have the sellers received the license to sell, and could that affect the closing date?",
  exterior_material:"Which siding contains or may contain asbestos, and can you share any testing, inspection and repair records?",
  electrical_conflict:"Can you confirm the electrical service rating and share a photo of the main panel label?",
  as_is:"Which known issues or nonworking appliances are included in the as-is sale?",
@@ -912,6 +915,8 @@ function tourPreview(p){
  for(const key of alerts){
   if(key==="as_is"&&x?.topic==="as_is")continue;
   const warning=node("p","association-warning",CONDITION_ALERTS[key]);
+  if(key==="seller_license"&&p.id==="e295ab672e511463"&&p.price===374900)
+   warning.append(reviewLink("https://bmnboston.com/property/73598783/"," Seller disclosures"));
   if(key==="exterior_material"&&p.id==="a427218e2462277a"&&p.price===395900)
    warning.append(reviewLink("https://www.equinehomes.com/listing/5114136/217-south-street-milford-nh-03055/"," Listing construction details"));
   warning.setAttribute("data-condition-alert",key);box.append(warning);
