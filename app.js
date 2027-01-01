@@ -421,6 +421,21 @@ function validateScreen(p){
 // other existing criteria. This intentionally does not modify the evidence
 // model, original scores, buying gates, or historical coverage denominators.
 // Missing outdoor evidence earns no *ranking* bonus, not a claim of absence.
+// Laundry is a hard buyer requirement, separate from the original screening cohort.
+function laundryState(p,scan){
+ const x=p?.buyer_laundry;
+ if(!x||!conditionDay(scan)||x.inventory_as_of!==scan||x.id!==p.id||x.url!==p.url||x.price!==p.price||
+    !conditionDay(x.observed_on)||Date.parse(scan)-Date.parse(x.observed_on)<0||Date.parse(scan)-Date.parse(x.observed_on)>14*86400000||
+    p.historical||p.status!=="Reported active"||p.availability_note||p.availability_review?.latest?.provider_agrees===false||
+    p.current_screen?.later_availability||hasPurchaseTerms(p))return x?.state==="conflict"?"conflict":"unknown";
+ return ["reported_in_unit","reported_hookups","reported_shared_only","reported_prohibited"].includes(x.state)?x.state:"unknown";
+}
+function laundryTier(p,scan){
+ const s=laundryState(p,scan);
+ return ["reported_in_unit","reported_hookups"].includes(s)?0:["reported_shared_only","reported_prohibited"].includes(s)?2:1;
+}
+function buyerShortlist(p,scan){return p.shortlist===true&&laundryTier(p,scan)===0;}
+const OUTDOOR_SCOPE={deck:"Deck reported",deck_common_lawn:"Deck overlooking common lawn",patio_common_lawn:"Patio adjoining common lawn",enclosed_balcony:"Enclosed balcony — verify direct sunlight and ventilation",covered_porch:"Covered porch — verify light"};
 function gardenPriorityFit(p,asOf){
  const s=currentScreen(p);
  if(!s||s.model_version!=="3.4-current-preview"||p.historical||p.status!=="Reported active"||
@@ -437,11 +452,11 @@ function gardenPriorityFit(p,asOf){
  // Remove the old two-point midpoint contribution, including its unknown
  // portion, before applying the new allocation. No double count.
  const baseOutdoor=w*r/100+(2-w)/2;
- const gardenPoints=10*w*r/100;
+ const gardenPoints=laundryTier(p,asOf)===0&&p.buyer_laundry.outdoor==="enclosed_balcony"?Math.min(6,10*w*r/100):10*w*r/100;
  const remaining=Math.max(0,Math.min(98,s.score-baseOutdoor));
  const score=Math.max(0,Math.min(100,remaining*80/98+gardenPoints));
  return {score:Math.round(score*10)/10,points:Math.round(gardenPoints*10)/10,original:s.score,
-   state:f&&r>0?(w===2?"reported":"limited"):"unverified",basis:f?.basis??null};
+   state:f&&r>0?(w===2&&!(laundryTier(p,asOf)===0&&p.buyer_laundry.outdoor==="enclosed_balcony")?"reported":"limited"):"unverified",basis:f?.basis??null};
 }
 const TOUR_TOPICS={
  verify_hvac_and_photos:"Request unstaged room photos and the invoice and warranty for the reported heating and cooling replacement.",
@@ -639,7 +654,7 @@ function matchesType(p,type){
   ||(type==="House"&&p.classification_review?.parallel_class==="single_family")
   ||(Array.isArray(p.other_types)&&p.other_types.includes(type));
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={gardenPriorityFit,conditionChecksum,matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,monthlyEvidence,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
+if(typeof module!=="undefined"&&module.exports)module.exports={laundryState,laundryTier,buyerShortlist,gardenPriorityFit,conditionChecksum,matchesAddress,matchesType,reviewPage,conditionCheck,visibleCondition,conditionDecision,readConditions,myCondition,monthlyBase,monthlyEvidence,tourInfo,makeFeedback,parseFeedback,parseSaved,editFeedback,feedbackExport,REASONS,needsConditionReview,hasPurchaseTerms,snapshotTerms,listingPhotos,snapshotKitchen,kitchenLater,kitchenDisplay,kitchenPriority,kitchenFilter,kitchenSource,sourceGallery,makeKitchenVote,parseKitchenVotes,currentVote,kitchenVoteExport,personalPhotoUrl,personalPack,personalPhotos,decryptPersonalPack,validPhotoKey};
 if(typeof document!=="undefined"){
 const el=id=>document.getElementById(id);
 const cash=n=>n==null?"":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(n);
@@ -1437,7 +1452,10 @@ function card(p,expandCheck=false){
  school.append(node("p","seen",secondary?"Secondary summary; not cross-state comparable; no historical score points. Verify district and assignment.":"Standard rate is a provisional preference proxy; adjusted rate is descriptive. Verify assignment. Neither predicts appreciation."));const link=node("a","kitchen-source",secondary?"Secondary district summary ↗":"Official district report ↗");link.href=sc.source;link.target="_blank";link.rel="noopener noreferrer";school.append(link);body.append(school);}
 
  const tags=node("div","tagrow");
- if(p.shortlist&&view==="all")tags.append(tag("Shortlist","good"));
+ if(buyerShortlist(p,scan)&&view==="all")tags.append(tag("Shortlist","good"));
+ const ls=laundryState(p,scan),lt=laundryTier(p,scan);
+ tags.append(tag(ls==="reported_in_unit"?"In-unit laundry reported":ls==="reported_hookups"?"In-unit hookups reported":lt===2?"Laundry requirement not met":ls==="conflict"?"Laundry claims conflict":"Laundry unverified · review",lt===0?"good":lt===2?"risk":"warn"));
+ if(lt===0){const ev=p.buyer_laundry;const line=node("p","seen", (OUTDOOR_SCOPE[ev.outdoor]||"Outdoor usability unknown")+". Gardening permission, size, sun and water unverified. ");if(/^https:\/\/[a-z0-9.-]+\/[^\s\\?#]+$/i.test(ev.source))line.append(reviewLink(ev.source,"Listing claims"));c.append(line);}
  const visible=visibleCondition(p,conditionCheck(p,scan));
  const badge=visible?tag(visible.label,visible.key==="maintained"?"good":visible.key==="repairs"?"risk":"warn"):
   tag(p.photo_warning?"Verify actual unit photos":p.condition_key==="project"?"Project · condition ungraded":"Condition ungraded","warn");
@@ -1575,7 +1593,7 @@ function drawInventory(){
  const watch=watchRows.filter(p=>!feedback.has(p.id));
  const negotiations=[...active.filter(p=>p.negotiation_context?.flags?.length),...watch];
  el("negcount").textContent=negotiations.length;
- el("shortcount").textContent=active.filter(p=>p.shortlist).length;el("termscount").textContent=active.filter(hasPurchaseTerms).length;el("allcount").textContent=active.length;el("savedcount").textContent=[...active,...watch].filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
+ el("shortcount").textContent=active.filter(p=>buyerShortlist(p,scan)).length;el("termscount").textContent=active.filter(hasPurchaseTerms).length;el("allcount").textContent=active.length;el("savedcount").textContent=[...active,...watch].filter(p=>saved.has(p.id)).length;el("rejectcount").textContent=feedback.size;
  const q=el("search").value.toLowerCase().trim(),type=el("type").value,sort=el("sort").value,kf=el("kitchen-filter").value;
  const cf=el("condition-filter").value;
  el("condition-tools").hidden=view!=="checks";
@@ -1586,7 +1604,7 @@ function drawInventory(){
  function includeCheck(p){
   const check=conditionCheck(p,scan);if(!check)return false;
   validatedChecks.set(p,check);
-  if(cf==="shortlisted")return !!p.shortlist;
+  if(cf==="shortlisted")return buyerShortlist(p,scan);
   if(cf==="no_views")return check.usable===0;
   const vote=myCondition(p,conditionVotes,scan);
   if(cf.startsWith("photos_"))return cf==="photos_"+visibleCondition(p,check).key;
@@ -1630,14 +1648,14 @@ function drawInventory(){
  el("checkcount").textContent=matchingChecks.size;
  el("reviewcount").textContent=filtered.filter(needsConditionReview).length;
  let pool=view==="rejected"?[...feedback.values()].map(f=>[...rows,...watchRows].find(p=>p.id===f.id)||{...f.property,historical:true}):view==="negotiation"?negotiations:view==="saved"?[...active,...watch]:active;
- const items=pool.filter(p=>((view==="checks"&&matchingChecks.has(p))||view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&p.shortlist)||(view==="saved"&&saved.has(p.id)))&&matchesFilters(p));
+ const items=pool.filter(p=>((view==="checks"&&matchingChecks.has(p))||view==="all"||view==="rejected"||view==="negotiation"||(view==="review"&&needsConditionReview(p))||(view==="terms"&&hasPurchaseTerms(p))||(view==="shortlist"&&buyerShortlist(p,scan))||(view==="saved"&&saved.has(p.id)))&&matchesFilters(p));
  // Keep the entire in-budget inventory discoverable. An uncertain home is
  // still searchable, but cannot displace an ordinary lead in the opening view.
  const tier=p=>p.status!=="Reported active"||hasPurchaseTerms(p)||currentScreen(p)?.later_availability?2:p.shortlist?0:1;
  const byScore=(a,b)=>Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.score??b.score??b.review_score??-1)-(currentScreen(a)?.score??a.score??a.review_score??-1)||a.price-b.price;
   const byGarden=(a,b)=>{
    const ga=gardenPriorityFit(a,scan),gb=gardenPriorityFit(b,scan);
-   return Number(!ga)-Number(!gb)||(gb?.score??-1)-(ga?.score??-1)||byScore(a,b);
+   return Number(!ga)-Number(!gb)||laundryTier(a,scan)-laundryTier(b,scan)||(gb?.score??-1)-(ga?.score??-1)||byScore(a,b);
   };
  items.sort((a,b)=>sort==="monthly"?((monthlyBase(a,scan)?.total??Infinity)-(monthlyBase(b,scan)?.total??Infinity)||byScore(a,b)):sort==="price"?a.price-b.price:sort==="newest"?(b.observed||"").localeCompare(a.observed||"")||a.price-b.price:view==="negotiation"?(({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[a.negotiation_context?.watch_tier]??0)-({"near_ceiling":0,"stretch_research":1,"deep_discount_research":2}[b.negotiation_context?.watch_tier]??0))||(b.negotiation_context?.priority??0)-(a.negotiation_context?.priority??0)||(b.negotiation_context?.elapsed_days??0)-(a.negotiation_context?.elapsed_days??0)||a.price-b.price:sort==="kitchen"?(view==="all"?tier(a)-tier(b):Number(b.shortlist)-Number(a.shortlist))||kitchenPriority(a,currentVote(a,kitchenVotes),scan)-kitchenPriority(b,currentVote(b,kitchenVotes),scan)||byScore(a,b):sort==="evidence"?Number(b.shortlist)-Number(a.shortlist)||(currentScreen(b)?.modeled_weight??(b.score_context??b.review_context)?.modeled_weight??0)-(currentScreen(a)?.modeled_weight??(a.score_context??a.review_context)?.modeled_weight??0)||byScore(a,b):sort==="garden"?byGarden(a,b):byScore(a,b));
  renderComparison(items);
@@ -1646,7 +1664,7 @@ function drawInventory(){
 
  el("kitchen-review-tools").hidden=kitchenVotes.size===0;
  el("copy-kitchen-votes").textContent="Copy "+kitchenVotes.size+" kitchen review"+(kitchenVotes.size===1?"":"s");
- el("viewnote").textContent=view==="checks"?"Expand Condition check on each home to review the photos, see gaps and record your assessment.":view==="negotiation"?"Stale listings and cuts; research asking prices up to $1M. Above-ceiling leads are watch only, never affordable at asking price.":view==="shortlist"?"Promising leads; verify condition and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?items.filter(p=>p.shortlist).length+" shortlisted · Includes homes to verify":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
+ el("viewnote").textContent=view==="checks"?"Expand Condition check on each home to review the photos, see gaps and record your assessment.":view==="negotiation"?"Stale listings and cuts; research asking prices up to $1M. Above-ceiling leads are watch only, never affordable at asking price.":view==="shortlist"?"Previously shortlisted leads with listing-reported dedicated laundry; verify condition, rules and status":view==="review"?"Potentially livable; partial updates or repair scope need checking":view==="terms"?"Listing-reported purchase or occupancy restrictions; verify eligibility":view==="all"?items.filter(p=>buyerShortlist(p,scan)).length+" shortlisted · "+items.filter(p=>laundryTier(p,scan)===1).length+" need laundry verification":view==="rejected"?"Hidden from your searches on this device":"Saved on this device";
  el("feedback-tools").hidden=view!=="rejected";el("copy-feedback").disabled=feedback.size===0;
  if(view==="rejected"){
    const counts={};for(const f of feedback.values())for(const r of f.reasons)if(REASONS[r])counts[r]=(counts[r]||0)+1;
