@@ -435,7 +435,7 @@ function laundryTier(p,scan){
  return ["reported_in_unit","reported_hookups"].includes(s)?0:["reported_shared_only","reported_prohibited"].includes(s)?2:1;
 }
 function buyerShortlist(p,scan){return p.shortlist===true&&laundryTier(p,scan)===0;}
-const OUTDOOR_SCOPE={deck:"Deck reported",deck_common_lawn:"Deck overlooking common lawn",patio_common_lawn:"Patio adjoining common lawn",enclosed_balcony:"Enclosed balcony — verify direct sunlight and ventilation",covered_porch:"Covered porch — verify light"};
+const OUTDOOR_SCOPE={deck:"Deck reported",deck_common_lawn:"Deck overlooking common lawn",patio_common_lawn:"Patio adjoining common lawn",enclosed_balcony:"Enclosed balcony — verify direct sunlight and ventilation",covered_porch:"Covered porch — verify light",private_enclosed_patio:"Private enclosed patio reported — verify enclosure and usable space"};
 function gardenPriorityFit(p,asOf){
  const s=currentScreen(p);
  if(!s||s.model_version!=="3.4-current-preview"||p.historical||p.status!=="Reported active"||
